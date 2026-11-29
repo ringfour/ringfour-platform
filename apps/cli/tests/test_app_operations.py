@@ -112,6 +112,27 @@ def test_app_list_combines_workspace_publications_and_imports_without_duplicates
     assert [path for _, path, _ in calls].count(f"/v1/apps/{APP}") == 1
 
 
+def test_build_uses_short_output_unless_verbose(monkeypatch):
+    payload = {
+        "release": "0.2.0",
+        "source_fingerprint": "digest",
+        "targets": [{"os": "linux", "architecture": "amd64", "local_image": "image"}],
+    }
+    monkeypatch.setattr(main.app_project, "build_project", lambda *args, **kwargs: payload)
+    runner = CliRunner()
+    short = runner.invoke(main.app, ["app", "build"])
+    assert short.exit_code == 0, short.output
+    assert short.stdout == "Built release 0.2.0 for linux/amd64.\n"
+    for args in (
+        ["app", "build", "--verbose"],
+        ["--verbose", "app", "build"],
+        ["app", "build", "--json"],
+    ):
+        detailed = runner.invoke(main.app, args)
+        assert detailed.exit_code == 0, detailed.output
+        assert json.loads(detailed.stdout) == payload
+
+
 def test_import_sends_null_share_id_when_no_share_is_provided(monkeypatch):
     calls, _ = setup_commands(monkeypatch)
     result = CliRunner().invoke(main.app, ["app", "import", REVISION])

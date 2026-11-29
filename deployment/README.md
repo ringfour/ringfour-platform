@@ -129,8 +129,8 @@ The registry ingress listens on `127.0.0.1:5000` by default. Point the future
 `https://api.ringfour.eu/registry/token` by default. Route that path to the API
 and forward Authorization headers without caching the response. If the public
 API has a different origin, configure `RINGFOUR_REGISTRY_TOKEN_REALM` accordingly.
-No tunnel is installed by deployment. Enable `APPS_INSTALLATIONS_ENABLED` when
-robots can reach the registry.
+Configure the tunnel separately so robots can reach the registry when they
+install Apps.
 
 Run `ringfour-cli app push .` as a developer or owner. Ringfour reserves
 `apps/<organization UUID>/<app UUID>`, verifies each platform manifest and

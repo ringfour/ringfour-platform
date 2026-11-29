@@ -155,34 +155,43 @@ export function RobotDetailPage(props: RobotDetailScope) {
                   <dd>{value}</dd>
                 </div>
               ))}
-              <div className="robot-software-fact">
-                <dt>Daemon software</dt>
+              <div>
+                <dt>Software</dt>
                 <dd>
-                  <span>Installed {status?.daemon_version ?? "Unknown"}</span>
-                  <span>
-                    Available {status?.recommended_daemon_version ?? "Unknown"}
-                  </span>
-                  <span>{daemonState}</span>
-                  {daemonState === "update available" && (
-                    <a href="https://github.com/ringfour/ringfour-platform/blob/main/deployment/README.md">
-                      Update instructions
-                    </a>
-                  )}
-                </dd>
-              </div>
-              <div className="robot-software-fact">
-                <dt>Agent software</dt>
-                <dd>
-                  <span>Installed {agentVersion ?? "Unknown"}</span>
-                  <span>
-                    Available {status?.recommended_agent_version ?? "Unknown"}
-                  </span>
-                  <span>{agentState}</span>
-                  {agentState === "update available" && (
-                    <a href="https://github.com/ringfour/ringfour-agent#integrator-update">
-                      Integrator update instructions
-                    </a>
-                  )}
+                  <ul className="robot-software-list">
+                    <li>
+                      Daemon {status?.daemon_version ?? "unknown"}
+                      {daemonState === "update available" && (
+                        <>
+                          {" "}
+                          <a
+                            className="robot-software-update"
+                            href="https://github.com/ringfour/ringfour-platform/blob/main/deployment/README.md"
+                            title={`Daemon ${status?.recommended_daemon_version} is available`}
+                            aria-label="Daemon update available"
+                          >
+                            (update available)
+                          </a>
+                        </>
+                      )}
+                    </li>
+                    <li>
+                      Agent {agentVersion ?? "unknown"}
+                      {agentState === "update available" && (
+                        <>
+                          {" "}
+                          <a
+                            className="robot-software-update"
+                            href="https://github.com/ringfour/ringfour-agent#integrator-update"
+                            title={`Agent ${status?.recommended_agent_version} is available`}
+                            aria-label="Agent update available"
+                          >
+                            (update available)
+                          </a>
+                        </>
+                      )}
+                    </li>
+                  </ul>
                 </dd>
               </div>
               <div>
@@ -204,16 +213,6 @@ export function RobotDetailPage(props: RobotDetailScope) {
           operationId={operationId}
           token={token}
           onTerminal={refreshAfterOperation}
-        />
-      )}
-      {["owner", "developer"].includes(props.workspaceRole ?? "") && (
-        <RobotDevelopment
-          robotId={robotId}
-          token={token}
-          installations={installations}
-          apps={apps}
-          activeRun={!!activeRun}
-          onChange={refreshAfterOperation}
         />
       )}
       <div className="studio-split">
@@ -391,6 +390,16 @@ export function RobotDetailPage(props: RobotDetailScope) {
           </a>
         }
       />
+      {["owner", "developer"].includes(props.workspaceRole ?? "") && (
+        <RobotDevelopment
+          robotId={robotId}
+          token={token}
+          installations={installations}
+          apps={apps}
+          activeRun={!!activeRun}
+          onChange={refreshAfterOperation}
+        />
+      )}
       <details className="studio-section">
         <summary>Activity</summary>
         <div className="mt-4 divide-y divide-border">

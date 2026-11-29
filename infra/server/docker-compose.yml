@@ -82,7 +82,6 @@ services:
       Storage__S3__Endpoint: ${STORAGE_S3_ENDPOINT:-}
       Storage__S3__Region: ${STORAGE_S3_REGION:-}
       Storage__S3__Bucket: ${STORAGE_S3_BUCKET:-}
-      Apps__InstallationsEnabled: ${APPS_INSTALLATIONS_ENABLED:-false}
       Apps__OfficialPublisherOrganizationId: ${APPS_OFFICIAL_PUBLISHER_ORGANIZATION_ID:-}
       Apps__LiveSettingsEnabled: ${APPS_LIVE_SETTINGS_ENABLED:-false}
       Apps__RecommendedAgentVersion: ${APPS_RECOMMENDED_AGENT_VERSION:-}

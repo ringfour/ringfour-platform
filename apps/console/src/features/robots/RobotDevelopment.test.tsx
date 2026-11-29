@@ -44,8 +44,8 @@ test("enables an idle robot for one installed App and offers CLI connection step
       onChange={() => {}}
     />,
   );
-  const button = await screen.findByRole("button", {
-    name: "Enable development mode",
+  const button = await screen.findByRole("switch", {
+    name: "Development mode",
   });
   await vi.waitFor(() =>
     expect((button as HTMLButtonElement).disabled).toBe(false),
@@ -78,8 +78,8 @@ test("cannot enable development mode over an active App", async () => {
   );
   expect(
     (
-      (await screen.findByRole("button", {
-        name: "Enable development mode",
+      (await screen.findByRole("switch", {
+        name: "Development mode",
       })) as HTMLButtonElement
     ).disabled,
   ).toBe(true);

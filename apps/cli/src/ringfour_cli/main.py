@@ -39,6 +39,7 @@ from .config import (
     update_config,
 )
 from .development_commands import register as register_app_development
+from .output import Verbose, print_result
 
 app = typer.Typer(
     name="ringfour-cli",
@@ -110,7 +111,7 @@ def collect_health(
 
 
 @app.callback()
-def callback() -> None:
+def callback(verbose: Annotated[bool, typer.Option("--verbose", help="Print full results for commands that support JSON.")] = False) -> None:
     """Ringfour developer CLI."""
     notice = release_update.cached_notice()
     if notice:
@@ -320,7 +321,7 @@ def _api_request(
     return response
 
 
-def _app_result(action, json_output):
+def _app_result(action, json_output, summary):
     try:
         value = action()
     except (
@@ -365,10 +366,26 @@ def _app_result(action, json_output):
         else:
             typer.echo(f"{code}: {message}", err=True)
         raise typer.Exit(code=1) from error
-    if json_output:
-        typer.echo(json.dumps(value, ensure_ascii=False))
+    print_result(value, json_output, "" if json_output else summary(value))
+
+
+def _print_rows(items, verbose, render, empty, *, payload=None):
+    if verbose:
+        print_result({"items": items} if payload is None else payload, True, "")
     else:
-        console.print_json(data=value)
+        typer.echo("\n".join(render(item) for item in items) or empty)
+
+
+def _status_summary(value, label):
+    state = str(value.get("state", "unknown")).replace("_", " ")
+    detail = value.get("prompt") or (value.get("failure") or {}).get("message")
+    return f"{label}: {state}." + (f" {detail}" if detail else "")
+
+
+def _operation_result(value, verbose, title):
+    identifiers = (("Operation", "operation_id"), ("Installation", "installation_id"), ("Run", "run_id"))
+    lines = [title, *(f"{label}: {value[key]}" for label, key in identifiers if value.get(key))]
+    print_result(value, verbose, "\n".join(lines))
 
 
 @apps_app.command("init")
@@ -377,7 +394,7 @@ def app_init(
     app_key: Annotated[str, typer.Option("--app-key")],
     repository: Annotated[str | None, typer.Option("--repository")] = None,
     template_archive: Annotated[Path | None, typer.Option("--template-archive")] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
+    json_output: Verbose = False,
 ):
     """Create a project from the pinned standalone Robot Check template."""
     _app_result(
@@ -385,6 +402,7 @@ def app_init(
             destination.absolute(), app_key, repository, template_archive
         ),
         json_output,
+        lambda result: f"Created App in {result['path']}.",
     )
 
 
@@ -392,7 +410,7 @@ def app_init(
 def app_validate(
     directory: Annotated[Path, typer.Argument()] = Path("."),
     manifest: Annotated[Path | None, typer.Option("--manifest")] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
+    json_output: Verbose = False,
 ):
     """Validate editable authoring input or a finalized immutable manifest."""
 
@@ -414,7 +432,7 @@ def app_validate(
             "source_fingerprint": source,
         }
 
-    _app_result(action, json_output)
+    _app_result(action, json_output, lambda _: "App configuration is valid.")
 
 
 def _app_config(path: Path | None, defaults: dict | None = None) -> dict:
@@ -446,14 +464,14 @@ def _app_target_robot(value: str, organization: str, settings, store) -> str:
 
 
 @apps_app.command("search")
-def app_search(query: str | None = typer.Argument(None), org: str | None = typer.Option(None, "--org"), json_output: bool = typer.Option(False, "--json")):
+def app_search(query: str | None = typer.Argument(None), org: str | None = typer.Option(None, "--org"), json_output: Verbose = False):
     """Search listed Apps visible to the selected workspace."""
     settings, store = _settings(), auth.TokenStore()
     organization = _resolve_org(settings, org)
     path = "/v1/store/apps?" + urlencode({"organization_id": organization, **({"q": query} if query else {})})
     items = list(_pages(path, settings, store))
     if json_output:
-        console.print_json(data={"items": items})
+        print_result({"items": items}, True, "")
         return
     table = Table(title="Hub")
     for heading in ("App ID", "Name", "Key", "Publisher"):
@@ -464,7 +482,7 @@ def app_search(query: str | None = typer.Argument(None), org: str | None = typer
 
 
 @apps_app.command("list")
-def app_list(org: str | None = typer.Option(None, "--org"), json_output: bool = typer.Option(False, "--json")):
+def app_list(org: str | None = typer.Option(None, "--org"), json_output: Verbose = False):
     """List Apps published by or added to the selected workspace."""
     settings, store = _settings(), auth.TokenStore()
     organization = _resolve_org(settings, org)
@@ -475,7 +493,7 @@ def app_list(org: str | None = typer.Option(None, "--org"), json_output: bool = 
         if app_id not in items:
             items[app_id] = _api_request("GET", f"/v1/apps/{app_id}", settings, store).json()
     if json_output:
-        console.print_json(data={"items": list(items.values())})
+        print_result({"items": list(items.values())}, True, "")
         return
     table = Table(title="Apps")
     for heading in ("App ID", "Name", "Publisher", "Workspace"):
@@ -487,17 +505,24 @@ def app_list(org: str | None = typer.Option(None, "--org"), json_output: bool = 
 
 
 @apps_app.command("show")
-def app_show(app_id: str):
+def app_show(app_id: str, json_output: Verbose = False):
     """Show an App and every visible immutable release."""
     settings, store = _settings(), auth.TokenStore()
     identifier = _app_id(app_id)
     app_record = _api_request("GET", f"/v1/apps/{identifier}", settings, store).json()
     revisions = list(_pages(f"/v1/apps/{identifier}/revisions", settings, store))
-    console.print_json(data={"app": app_record, "revisions": revisions})
+    if json_output:
+        print_result({"app": app_record, "revisions": revisions}, True, "")
+        return
+    typer.echo(app_record["name"])
+    _print_rows(
+        revisions, False, lambda item: f"{item['manifest']['release']}  {item['id']}",
+        "No visible releases.",
+    )
 
 
 @apps_app.command("import")
-def app_import(revision_id: str, org: str | None = typer.Option(None, "--org"), share_id: str | None = typer.Option(None, "--share-id"), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: bool = typer.Option(False, "--json")):
+def app_import(revision_id: str, org: str | None = typer.Option(None, "--org"), share_id: str | None = typer.Option(None, "--share-id"), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: Verbose = False):
     """Import a listed release or a destination-bound direct share."""
     settings, store = _settings(), auth.TokenStore()
     organization = _resolve_org(settings, org)
@@ -507,19 +532,20 @@ def app_import(revision_id: str, org: str | None = typer.Option(None, "--org"), 
     }
     result = _api_request("POST", f"/v1/organizations/{organization}/app-imports", settings, store,
         headers={"Idempotency-Key": _idempotency_key(idempotency_key)}, json=body, _error_json=json_output).json()
-    console.print_json(data=result)
+    print_result(result, json_output, f"Imported release {body['revision_id']}.")
 
 
 @apps_app.command("imports")
-def app_imports(org: str | None = typer.Option(None, "--org")):
+def app_imports(org: str | None = typer.Option(None, "--org"), json_output: Verbose = False):
     """List releases imported into a workspace."""
     settings, store = _settings(), auth.TokenStore()
     organization = _resolve_org(settings, org)
-    console.print_json(data={"items": list(_pages(f"/v1/organizations/{organization}/app-imports", settings, store))})
+    items = list(_pages(f"/v1/organizations/{organization}/app-imports", settings, store))
+    _print_rows(items, json_output, lambda item: f"App {item['app_id']}  ·  Revision {item['revision_id']}", "No imported Apps.")
 
 
 @apps_app.command("install")
-def app_install(revision_id: str, robot: str = typer.Option(..., "--robot", help="Target robot name or ID."), org: str | None = typer.Option(None, "--org"), share_id: str | None = typer.Option(None, "--share-id"), config_file: Path | None = typer.Option(None, "--config", help="JSON configuration object."), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: bool = typer.Option(False, "--json")):  # noqa: B008
+def app_install(revision_id: str, robot: str = typer.Option(..., "--robot", help="Target robot name or ID."), org: str | None = typer.Option(None, "--org"), share_id: str | None = typer.Option(None, "--share-id"), config_file: Path | None = typer.Option(None, "--config", help="JSON configuration object."), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: Verbose = False):  # noqa: B008
     """Install an immutable release on one explicitly selected robot."""
     settings, store = _settings(), auth.TokenStore()
     organization = _resolve_org(settings, org)
@@ -535,7 +561,7 @@ def app_install(revision_id: str, robot: str = typer.Option(..., "--robot", help
     }
     result = _api_request("POST", f"/v1/robots/{robot_id}/app-installations", settings, store,
         headers={"Idempotency-Key": _idempotency_key(idempotency_key)}, json=body, _error_json=json_output).json()
-    console.print_json(data=result)
+    _operation_result(result, json_output, f"Installation queued for {robot}.")
 
 
 def _app_installation(installation_id: str, settings, store) -> dict:
@@ -543,17 +569,21 @@ def _app_installation(installation_id: str, settings, store) -> dict:
 
 
 @apps_app.command("installations")
-def app_installations(robot: str = typer.Option(..., "--robot"), org: str | None = typer.Option(None, "--org")):
+def app_installations(robot: str = typer.Option(..., "--robot"), org: str | None = typer.Option(None, "--org"), json_output: Verbose = False):
     """List installed or pending Apps on one robot."""
     settings, store = _settings(), auth.TokenStore()
     organization = _resolve_org(settings, org)
     robot_id = _app_target_robot(robot, organization, settings, store)
     items = list(_pages(f"/v1/robots/{robot_id}/app-installations", settings, store))
-    console.print_json(data={"items": items})
+    _print_rows(
+        items, json_output,
+        lambda item: f"{item['id']}  ·  {'Removed' if item.get('removed_at') else 'Installed' if item.get('installed') else 'Pending'}",
+        "No App installations.",
+    )
 
 
 @apps_app.command("configure")
-def app_configure(installation_id: str, config_file: Path = typer.Option(..., "--config"), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: bool = typer.Option(False, "--json")):  # noqa: B008
+def app_configure(installation_id: str, config_file: Path = typer.Option(..., "--config"), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: Verbose = False):  # noqa: B008
     """Apply a new typed configuration to an installed release."""
     settings, store = _settings(), auth.TokenStore()
     installation = _api_request("GET", f"/v1/app-installations/{_app_id(installation_id)}", settings, store, _error_json=json_output).json()
@@ -563,11 +593,11 @@ def app_configure(installation_id: str, config_file: Path = typer.Option(..., "-
     body = {"expected_configuration_revision_id": binding["configuration_revision_id"], "configuration": _app_config(config_file)}
     result = _api_request("POST", f"/v1/app-installations/{installation['id']}/configure", settings, store,
         headers={"Idempotency-Key": _idempotency_key(idempotency_key)}, json=body, _error_json=json_output).json()
-    console.print_json(data=result)
+    _operation_result(result, json_output, "Configuration change queued.")
 
 
 @apps_app.command("update")
-def app_update(installation_id: str, revision_id: str, config_file: Path | None = typer.Option(None, "--config"), share_id: str | None = typer.Option(None, "--share-id"), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: bool = typer.Option(False, "--json")):  # noqa: B008
+def app_update(installation_id: str, revision_id: str, config_file: Path | None = typer.Option(None, "--config"), share_id: str | None = typer.Option(None, "--share-id"), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: Verbose = False):  # noqa: B008
     """Stage a different immutable release for an installation."""
     settings, store = _settings(), auth.TokenStore()
     installation = _api_request("GET", f"/v1/app-installations/{_app_id(installation_id)}", settings, store, _error_json=json_output).json()
@@ -583,7 +613,7 @@ def app_update(installation_id: str, revision_id: str, config_file: Path | None 
         body["share_id"] = _app_id(share_id)
     result = _api_request("POST", f"/v1/app-installations/{installation['id']}/update", settings, store,
         headers={"Idempotency-Key": _idempotency_key(idempotency_key)}, json=body, _error_json=json_output).json()
-    console.print_json(data=result)
+    _operation_result(result, json_output, "Update queued.")
 
 
 @apps_app.command("rollback")
@@ -592,7 +622,7 @@ def app_rollback(
     revision_id: str = typer.Option(..., "--revision", help="Previously applied release ID."),
     configuration_revision_id: str = typer.Option(..., "--configuration-revision", help="Previously applied configuration revision ID."),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key"),
-    json_output: bool = typer.Option(False, "--json"),
+    json_output: Verbose = False,
 ) -> None:
     """Restore a previously applied release/configuration binding without starting a run."""
     settings, store = _settings(), auth.TokenStore()
@@ -617,7 +647,7 @@ def app_rollback(
         json=body,
         _error_json=json_output,
     ).json()
-    console.print_json(data=result)
+    _operation_result(result, json_output, "Rollback queued.")
 
 
 @apps_app.command("uninstall")
@@ -625,7 +655,7 @@ def app_uninstall(
     installation_id: str,
     yes: bool = typer.Option(False, "--yes", help="Confirm uninstall of this App from this robot."),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key"),
-    json_output: bool = typer.Option(False, "--json"),
+    json_output: Verbose = False,
 ) -> None:
     """Remove one stopped App installation while retaining its history and files."""
     settings, store = _settings(), auth.TokenStore()
@@ -658,11 +688,11 @@ def app_uninstall(
         json=body,
         _error_json=json_output,
     ).json()
-    console.print_json(data=result)
+    _operation_result(result, json_output, "Uninstall queued.")
 
 
 @apps_app.command("start")
-def app_start(target: str, robot: str | None = typer.Option(None, "--robot", help="Resolve an App ID on this robot; required when targeting an App."), org: str | None = typer.Option(None, "--org"), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: bool = typer.Option(False, "--json")):
+def app_start(target: str, robot: str | None = typer.Option(None, "--robot", help="Resolve an App ID on this robot; required when targeting an App."), org: str | None = typer.Option(None, "--org"), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: Verbose = False):
     """Start by installation ID, or resolve an App ID on an explicitly selected robot."""
     settings, store = _settings(), auth.TokenStore()
     if robot:
@@ -685,21 +715,21 @@ def app_start(target: str, robot: str | None = typer.Option(None, "--robot", hel
     body = {"expected_revision_id": binding["revision_id"], "expected_configuration_revision_id": binding["configuration_revision_id"]}
     result = _api_request("POST", f"/v1/app-installations/{installation['id']}/start", settings, store,
         headers={"Idempotency-Key": _idempotency_key(idempotency_key)}, json=body, _error_json=json_output).json()
-    console.print_json(data=result)
+    _operation_result(result, json_output, "Start queued.")
 
 
 @apps_app.command("stop")
-def app_stop(installation_id: str, run_id: str = typer.Option(..., "--run", help="Exact run ID to stop."), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: bool = typer.Option(False, "--json")):
+def app_stop(installation_id: str, run_id: str = typer.Option(..., "--run", help="Exact run ID to stop."), idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: Verbose = False):
     """Stop one exact run; an older stop can never select a newer run."""
     settings, store = _settings(), auth.TokenStore()
     installation = _app_installation(installation_id, settings, store)
     result = _api_request("POST", f"/v1/app-installations/{installation['id']}/stop", settings, store,
         headers={"Idempotency-Key": _idempotency_key(idempotency_key)}, json={"expected_run_id": _app_id(run_id)}, _error_json=json_output).json()
-    console.print_json(data=result)
+    _operation_result(result, json_output, "Stop queued.")
 
 
 @apps_app.command("operation")
-def app_operation(operation_id: str, wait: bool = typer.Option(False, "--wait"), timeout: int = typer.Option(600, "--timeout", min=1, max=3600)):
+def app_operation(operation_id: str, wait: bool = typer.Option(False, "--wait"), timeout: int = typer.Option(600, "--timeout", min=1, max=3600), json_output: Verbose = False):
     """Inspect an App operation, optionally following it to a terminal state."""
     settings, store = _settings(), auth.TokenStore()
     path = f"/v1/app-operations/{_app_id(operation_id)}"
@@ -707,22 +737,26 @@ def app_operation(operation_id: str, wait: bool = typer.Option(False, "--wait"),
     while True:
         body = _api_request("GET", path, settings, store).json()
         if not wait or body.get("state") in ("succeeded", "failed", "cancelled"):
-            console.print_json(data=body)
-            if body.get("state") in ("failed", "cancelled"):
+            state = body.get("state", "unknown")
+            failure = (body.get("failure") or {}).get("message")
+            summary = f"Operation {state}." + (f" {failure}" if failure else "")
+            print_result(body, json_output, summary)
+            if state in ("failed", "cancelled"):
                 raise typer.Exit(1)
             return
         if time.monotonic() >= deadline:
             typer.echo(f"Timed out waiting for App operation {operation_id}.", err=True)
             raise typer.Exit(1)
-        typer.echo(f"App operation {operation_id}: {body.get('state', 'unknown')} / {body.get('phase', 'unknown')}", err=True)
+        if json_output:
+            typer.echo(f"App operation {operation_id}: {body.get('state', 'unknown')} / {body.get('phase', 'unknown')}", err=True)
         time.sleep(1)
 
 
 @apps_app.command("run")
-def app_run(run_id: str):
+def app_run(run_id: str, json_output: Verbose = False):
     """Show one App run's durable state and immutable snapshot."""
     body = _api_request("GET", f"/v1/app-runs/{_app_id(run_id)}", _settings(), auth.TokenStore()).json()
-    console.print_json(data=body)
+    print_result(body, json_output, _status_summary(body, "Run"))
 
 
 @apps_app.command("logs")
@@ -768,7 +802,7 @@ def app_artifacts(
     installation_id: str | None = typer.Option(None, "--installation"),
     selected_run: str | None = typer.Option(None, "--run"),
     path_prefix: str | None = typer.Option(None, "--path-prefix"),
-    json_output: bool = typer.Option(False, "--json"),
+    json_output: Verbose = False,
 ):
     """List artifacts for one run or across an App with optional target filters."""
     settings, store = _settings(), auth.TokenStore()
@@ -809,30 +843,29 @@ def app_artifacts(
         result = _api_request(
             "GET", f"/v1/app-runs/{_app_id(run_id)}/artifacts", settings, store
         ).json()
-    if json_output:
-        typer.echo(json.dumps(result, ensure_ascii=False))
-        return
-    table = Table(title="App artifacts")
-    table.add_column("Path")
-    table.add_column("Size", justify="right")
-    table.add_column("Robot")
-    table.add_column("Run")
-    for item in result["items"]:
-        table.add_row(item["path"], str(item["size"]), item.get("robot_id", "—"), item.get("run_id", run_id or "—"))
-    console.print(table)
+    _print_rows(
+        result["items"], json_output,
+        lambda item: f"{item['path']}  ·  {item['size']} bytes  ·  {item['artifact_id']}",
+        "No artifacts.", payload=result,
+    )
 
 
 @app_settings_app.command("show")
-def app_settings_show(installation_id: str, json_output: bool = typer.Option(False, "--json")):
+def app_settings_show(installation_id: str, json_output: Verbose = False):
     """Show selected, applied and pending live settings for an installation."""
     settings, store = _settings(), auth.TokenStore()
     body = _api_request(
         "GET", f"/v1/app-installations/{_app_id(installation_id)}/settings", settings, store
     ).json()
     if json_output:
-        typer.echo(json.dumps(body, ensure_ascii=False))
-    else:
-        console.print_json(data=body)
+        print_result(body, True, "")
+        return
+    for label, field in (("Next start", "selected_for_next_start"), ("Confirmed", "last_applied")):
+        entry = body.get(field) or {}
+        values = ", ".join(f"{key}={value}" for key, value in entry.get("values", {}).items())
+        typer.echo(f"{label}: {values or '—'}")
+    if body.get("pending_application"):
+        typer.echo("Waiting for device confirmation.")
 
 
 @app_settings_app.command("set")
@@ -840,7 +873,7 @@ def app_settings_set(
     installation_id: str,
     config_file: Path = typer.Option(..., "--file", help="Complete live settings JSON object."),  # noqa: B008
     idempotency_key: str | None = typer.Option(None, "--idempotency-key"),
-    json_output: bool = typer.Option(False, "--json"),
+    json_output: Verbose = False,
 ):
     """Save complete live settings for next start or request application to the active run."""
     settings, store = _settings(), auth.TokenStore()
@@ -861,14 +894,12 @@ def app_settings_set(
         headers={"Idempotency-Key": _idempotency_key(idempotency_key)},
         json=body,
     ).json()
-    if json_output:
-        typer.echo(json.dumps(result, ensure_ascii=False))
-    elif result.get("state") == "saved_for_next_start":
-        console.print("Saved for next start. The App has not confirmed these values yet.")
-        console.print_json(data=result)
-    else:
-        console.print("Settings application pending. Wait for the App to confirm the values.")
-        console.print_json(data=result)
+    message = (
+        "Settings saved for next start."
+        if result.get("state") == "saved_for_next_start"
+        else "Settings submitted. Waiting for App confirmation."
+    )
+    print_result(result, json_output, message)
 
 
 @apps_app.command("artifact")
@@ -904,56 +935,67 @@ def app_artifact(run_id: str, artifact_id: str, output: Path = typer.Option(...,
 
 
 @apps_app.command("interaction")
-def app_interaction(run_id: str, request_id: str):
+def app_interaction(run_id: str, request_id: str, json_output: Verbose = False):
     """Show an App-run human interaction and its device-confirmed state."""
     run, request = _app_id(run_id), _app_id(request_id)
     body = _api_request("GET", f"/v1/app-runs/{run}/interactions/{request}", _settings(), auth.TokenStore()).json()
-    console.print_json(data=body)
+    print_result(body, json_output, _status_summary(body, "Interaction"))
 
 
 @apps_app.command("respond")
-def app_respond(run_id: str, request_id: str, choice: str, idempotency_key: str | None = typer.Option(None, "--idempotency-key")):
+def app_respond(run_id: str, request_id: str, choice: str, idempotency_key: str | None = typer.Option(None, "--idempotency-key"), json_output: Verbose = False):
     """Submit an App interaction choice; device application remains authoritative."""
     run, request = _app_id(run_id), _app_id(request_id)
     body = _api_request("POST", f"/v1/app-runs/{run}/interactions/{request}/responses", _settings(), auth.TokenStore(),
         headers={"Idempotency-Key": _idempotency_key(idempotency_key)}, json={"chosen_value": choice}).json()
-    console.print_json(data=body)
-    console.print("[yellow]Response submitted; the device must confirm it before it is applied.[/yellow]")
+    print_result(body, json_output, "Response submitted. Waiting for device confirmation.")
 
 
 @apps_app.command("logbook")
-def app_logbook(org: str | None = typer.Option(None, "--org"), app_id: str | None = typer.Option(None, "--app"), installation_id: str | None = typer.Option(None, "--installation"), robot: str | None = typer.Option(None, "--robot"), run_id: str | None = typer.Option(None, "--run")):
+def app_logbook(org: str | None = typer.Option(None, "--org"), app_id: str | None = typer.Option(None, "--app"), installation_id: str | None = typer.Option(None, "--installation"), robot: str | None = typer.Option(None, "--robot"), run_id: str | None = typer.Option(None, "--run"), json_output: Verbose = False):
     """List App and robot events with optional App, installation, robot or run filters."""
     settings, store = _settings(), auth.TokenStore()
     organization = _resolve_org(settings, org)
     filters = {"app_id": app_id, "installation_id": installation_id, "robot_id": robot, "run_id": run_id}
     params = {key: _app_id(value) for key, value in filters.items() if value}
     items = list(_pages(f"/v1/organizations/{organization}/app-logbook?" + urlencode(params), settings, store))
-    console.print_json(data={"items": items})
+    _print_rows(
+        items, json_output,
+        lambda item: f"{item['occurred_at']}  ·  {(item.get('payload') or {}).get('message') or item['type']}",
+        "No App events.",
+    )
+
+
+def _build_summary(result):
+    platforms = ", ".join(f"{target['os']}/{target['architecture']}" for target in result["targets"])
+    return f"Built release {result['release']} for {platforms}."
 
 
 @apps_app.command("build")
 def app_build(
     directory: Annotated[Path, typer.Argument()] = Path("."),
     wheels: Annotated[Path | None, typer.Option("--wheels")] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
+    json_output: Verbose = False,
     development: Annotated[bool, typer.Option("--development", help="Build the development Dockerfile target")] = False,
 ):
     """Build isolated App images from explicit sources and local hash-pinned wheels."""
     _app_result(
-        lambda: app_project.build_project(directory.resolve(), wheels, **({"development": True} if development else {})), json_output
+        lambda: app_project.build_project(directory.resolve(), wheels, **({"development": True} if development else {})),
+        json_output,
+        _build_summary,
     )
 
 
 @app_bundle_app.command("fetch")
 def app_bundle_fetch(
     directory: Annotated[Path, typer.Argument()] = Path("."),
-    json_output: Annotated[bool, typer.Option("--json")] = False,
+    json_output: Verbose = False,
 ):
     """Download and verify the local wheel bundle pinned by the App authoring file."""
     _app_result(
         lambda: {"bundle": str(bundle_release.fetch_project(directory.resolve()))},
         json_output,
+        lambda result: f"Wheel bundle ready: {result['bundle']}",
     )
 
 
@@ -968,7 +1010,7 @@ def app_publish(
     visibility: str | None = typer.Option(None, "--visibility", help="Publication visibility: unlisted (private) or listed (public; Ringfour publisher only)."),
     yes: bool = typer.Option(False, "--yes", help="Confirm the displayed publication details."),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key"),
-    json_output: bool = typer.Option(False, "--json"),
+    json_output: Verbose = False,
 ):
     """Push/verify images, freeze immutable release input, then publish AP-05 metadata."""
 
@@ -1004,11 +1046,10 @@ def app_publish(
                 if manifest is not None
                 else app_project.prepare_publication(root)
             )
-        destination = " for public discovery in Hub" if selected_visibility == "listed" else ""
-        publish_console.print(
-            f"Publish [bold]{preview['display']['name']}[/bold] "
-            f"({preview['app_key']} {preview['release']}) to workspace {organization}{destination}."
-        )
+        if selected_visibility == "listed":
+            publish_console.print(
+                f"Publish {preview['display']['name']} {preview['release']} to Hub?"
+            )
         needs_public_confirmation = selected_visibility == "listed" and not yes
         if needs_public_confirmation and json_output:
             raise typer.BadParameter("Automation must pass --yes to publish a listed release.")
@@ -1040,7 +1081,12 @@ def app_publish(
             _timeout=90,
         ).json()
 
-    _app_result(action, json_output)
+    _app_result(action, json_output, _publication_summary)
+
+
+def _publication_summary(result):
+    manifest = result["manifest"]
+    return f"Published {manifest['display']['name']} {manifest['release']}.\nRevision: {result['id']}"
 
 
 def _pages(path: str, settings, store):
@@ -1083,10 +1129,10 @@ def hitl_list(
 
 
 @hitl_app.command("show")
-def hitl_show(request_id: str) -> None:
+def hitl_show(request_id: str, json_output: Verbose = False) -> None:
     """Show one human interaction and its device-confirmed state."""
     body = _api_request("GET", f"/v1/interactions/{request_id}", _settings(), auth.TokenStore()).json()
-    console.print_json(data=body)
+    print_result(body, json_output, _status_summary(body, "Interaction"))
 
 
 @hitl_app.command("respond")
@@ -1094,6 +1140,7 @@ def hitl_respond(
     request_id: str,
     choice: str,
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help="Stable key for retrying this response."),
+    json_output: Verbose = False,
 ) -> None:
     """Submit a listed choice; daemon confirmation remains authoritative."""
     key = idempotency_key or str(uuid.uuid4())
@@ -1101,8 +1148,7 @@ def hitl_respond(
         raise typer.BadParameter("Must be nonblank and at most 200 characters.", param_hint="--idempotency-key")
     body = _api_request("POST", f"/v1/interactions/{request_id}/responses", _settings(), auth.TokenStore(),
         headers={"Idempotency-Key": key}, json={"chosen_value": choice}).json()
-    console.print_json(data=body)
-    console.print("[yellow]Response submitted; it is not applied until the daemon confirms it.[/yellow]")
+    print_result(body, json_output, "Response submitted. Waiting for device confirmation.")
 
 
 @app.command()
@@ -1308,6 +1354,7 @@ def robot_capabilities(
     robot: str,
     org: str | None = typer.Option(None, "--org"),
     revision_id: str | None = typer.Option(None, "--revision", help="Also evaluate compatibility with this release."),
+    json_output: Verbose = False,
 ) -> None:
     """Show the robot's observed App protocol, target and capabilities."""
     settings, store = _settings(), auth.TokenStore()
@@ -1317,7 +1364,12 @@ def robot_capabilities(
     if revision_id:
         body["compatibility"] = _api_request("GET", f"/v1/robots/{robot_id}/app-compatibility", settings, store,
             params={"revision_id": _app_id(revision_id)}).json()
-    console.print_json(data=body)
+    current = (body.get("inventory") or {}).get("current") or {}
+    capabilities = ", ".join(current.get("capabilities", []))
+    summary = f"Capabilities: {capabilities or 'none reported'}."
+    if body.get("compatibility"):
+        summary += f"\nRelease compatibility: {body['compatibility']['status']}."
+    print_result(body, json_output, summary)
 
 
 @robot_app.command("enrollment-token")

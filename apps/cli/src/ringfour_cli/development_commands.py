@@ -19,6 +19,7 @@ import typer
 from . import auth
 from .app_project import atomic_json
 from .development_transport import LocalConnectionError, _pinned_connection, daemon_url
+from .output import Verbose, print_result
 
 CONTEXT = Path(".ringfour/development.json")
 EXCLUDED = {
@@ -410,15 +411,15 @@ def register(parent, settings, request, output=None):
 
     @app.command("status")
     @guarded
-    def status():
+    def status(verbose: Verbose = False):
         c = client()
         context = c.context()
-        typer.echo(
-            json.dumps(
-                c.api("GET", f"/v1/robots/{context['robot_id']}/app-development"),
-                indent=2,
-            )
-        )
+        result = c.api("GET", f"/v1/robots/{context['robot_id']}/app-development")
+        session = result.get("session")
+        summary = "Development mode is off."
+        if session:
+            summary = f"Development mode is on. Source generation: {session.get('generation', 'unknown')}."
+        print_result(result, verbose, summary)
 
     @app.command("stop")
     @guarded

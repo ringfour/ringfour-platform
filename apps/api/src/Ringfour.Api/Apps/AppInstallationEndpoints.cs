@@ -29,11 +29,11 @@ public static class AppInstallationEndpoints
         group.MapGet("/app-operations/{operationId:guid}", Operation);
     }
 
-    private static Task<IResult> Install(Guid robotId, HttpContext c, RingfourDbContext db, IConfiguration config, CancellationToken ct) => Change("install", robotId, null, c, db, config, ct);
-    private static Task<IResult> Configure(Guid installationId, HttpContext c, RingfourDbContext db, IConfiguration config, CancellationToken ct) => Change("configure", null, installationId, c, db, config, ct);
-    private static Task<IResult> Update(Guid installationId, HttpContext c, RingfourDbContext db, IConfiguration config, CancellationToken ct) => Change("update", null, installationId, c, db, config, ct);
-    private static Task<IResult> Rollback(Guid installationId, HttpContext c, RingfourDbContext db, IConfiguration config, CancellationToken ct) => Change("rollback", null, installationId, c, db, config, ct);
-    private static async Task<IResult> Uninstall(Guid installationId, HttpContext c, RingfourDbContext db, IConfiguration config, CancellationToken ct)
+    private static Task<IResult> Install(Guid robotId, HttpContext c, RingfourDbContext db, CancellationToken ct) => Change("install", robotId, null, c, db, ct);
+    private static Task<IResult> Configure(Guid installationId, HttpContext c, RingfourDbContext db, CancellationToken ct) => Change("configure", null, installationId, c, db, ct);
+    private static Task<IResult> Update(Guid installationId, HttpContext c, RingfourDbContext db, CancellationToken ct) => Change("update", null, installationId, c, db, ct);
+    private static Task<IResult> Rollback(Guid installationId, HttpContext c, RingfourDbContext db, CancellationToken ct) => Change("rollback", null, installationId, c, db, ct);
+    private static async Task<IResult> Uninstall(Guid installationId, HttpContext c, RingfourDbContext db, CancellationToken ct)
     {
         var existing = await db.AppInstallations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == installationId, ct)
             ?? throw ApiException.NotFound("Installation is not accessible.");
@@ -41,7 +41,6 @@ public static class AppInstallationEndpoints
         var body = await AppProtocol.Read(c.Request, "request_uninstall", ct);
         return await AppCatalogEndpoints.Mutate(c, db, user, robot.OrganizationId, "app.uninstall", installationId.ToString(), body, 202, async () =>
         {
-            if (!config.GetValue("Apps:InstallationsEnabled", false)) throw new ApiException(503, "daemon_upgrade_required", "Deploy and enable both installation consumers first.");
             await db.Robots.FromSqlInterpolated($"SELECT * FROM robots WHERE id = {robot.Id} FOR UPDATE").AsNoTracking().SingleAsync(ct);
             await RequireIdle(db, robot.Id, ct);
             var installation = await db.AppInstallations.SingleAsync(x => x.Id == installationId, ct);
@@ -93,7 +92,7 @@ public static class AppInstallationEndpoints
         return value.DeepClone().AsObject();
     }
 
-    private static async Task<IResult> Change(string kind, Guid? robotId, Guid? installationId, HttpContext c, RingfourDbContext db, IConfiguration config, CancellationToken ct)
+    private static async Task<IResult> Change(string kind, Guid? robotId, Guid? installationId, HttpContext c, RingfourDbContext db, CancellationToken ct)
     {
         var existing = installationId is null ? null : await db.AppInstallations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == installationId, ct)
             ?? throw ApiException.NotFound("Installation is not accessible.");
@@ -101,7 +100,6 @@ public static class AppInstallationEndpoints
         var body = await AppProtocol.Read(c.Request, "request_" + kind, ct);
         return await AppCatalogEndpoints.Mutate(c, db, user, robot.OrganizationId, "app." + kind, (robotId ?? installationId)!.Value.ToString(), body, 202, async () =>
         {
-            if (!config.GetValue("Apps:InstallationsEnabled", false)) throw new ApiException(503, "daemon_upgrade_required", "Deploy and enable both installation consumers first.");
             await db.Robots.FromSqlInterpolated($"SELECT * FROM robots WHERE id = {robot.Id} FOR UPDATE").AsNoTracking().SingleAsync(ct);
             await RequireIdle(db, robot.Id, ct);
             var now = DateTimeOffset.UtcNow;

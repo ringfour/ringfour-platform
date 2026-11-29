@@ -101,12 +101,54 @@
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
-.robot-software-fact {
-  grid-column: span 2;
+.robot-software-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-.robot-software-fact dd {
+.robot-software-update {
+  color: var(--color-signal-text);
+}
+.robot-development-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 6px;
+  font-size: 0.875rem;
+  color: var(--color-foreground);
+}
+.robot-development-switch:disabled {
+  opacity: 0.5;
+}
+.robot-development-track {
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border: 1px solid var(--color-muted-foreground);
+  border-radius: 999px;
+}
+.robot-development-track::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.robot-development-switch[aria-checked="true"] .robot-development-track {
+  justify-content: flex-end;
+  color: var(--color-signal-text);
+  border-color: currentColor;
+}
+.robot-development-app {
   display: grid;
-  gap: 3px;
+  gap: 6px;
+  max-width: 22rem;
+}
+.robot-development-app select {
+  padding: 8px 12px;
 }
 .robot-device-facts > :last-child dd {
   font-family: monospace;

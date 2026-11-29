@@ -18,9 +18,8 @@ or occupied execution slot blocks installation changes. A pending installation
 change also blocks a start. Before applying a binding, the Daemon checks its
 execution slot inside the SQLite write transaction.
 
-Enable installation dispatch with `APPS_INSTALLATIONS_ENABLED=true` on the API
-(`Apps:InstallationsEnabled`, default false). The Daemon's `RINGFOUR_APPS_ENABLED`
-defaults to true. Configure its Engine socket, private network and Agent URI as
+The API dispatches App operations to Daemons that negotiate the required App
+capabilities. The Daemon's `RINGFOUR_APPS_ENABLED` defaults to true. Configure its Engine socket, private network and Agent URI as
 described in [engine operations](apps-engine.md). The Daemon offers installation,
 uninstall, run, manifest v2 and live-settings support with its verified engine
 facts and deployment namespace. The API also gates live settings with

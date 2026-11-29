@@ -193,12 +193,9 @@ public sealed class AppInstallationWorker(IServiceScopeFactory scopes, DeviceCon
         {
             try
             {
-                if (config.GetValue("Apps:InstallationsEnabled", false))
-                {
-                    using var scope = scopes.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<RingfourDbContext>();
-                    var ids = await db.AppOperations.AsNoTracking().Where(x => AppInstallationEndpoints.Pending.Contains(x.State) && x.Command != null).OrderBy(x => x.RequestedAt).Select(x => x.Id).ToListAsync(stoppingToken);
-                    foreach (var id in ids) await Dispatch(db, id, manager, stoppingToken);
-                }
+                using var scope = scopes.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<RingfourDbContext>();
+                var ids = await db.AppOperations.AsNoTracking().Where(x => AppInstallationEndpoints.Pending.Contains(x.State) && x.Command != null).OrderBy(x => x.RequestedAt).Select(x => x.Id).ToListAsync(stoppingToken);
+                foreach (var id in ids) await Dispatch(db, id, manager, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception error) { logger.LogError(error,"App installation reconciliation failed"); }

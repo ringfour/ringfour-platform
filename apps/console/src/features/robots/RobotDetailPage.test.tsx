@@ -17,6 +17,7 @@ afterEach(() => {
 
 test("shows App inventory and starts the installed revision with an explicit binding", async () => {
   const calls: { url: string; init?: RequestInit }[] = [];
+  let development = false;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -47,7 +48,26 @@ test("shows App inventory and starts the installed revision with an explicit bin
             },
           },
         });
-      if (url.endsWith("/app-development")) return json({ session: null });
+      if (url.endsWith("/app-development")) {
+        const session = {
+          session_id: "session",
+          installation_id: "installation",
+          expires_at: "2026-11-30T10:00:00Z",
+          generation: 0,
+        };
+        if (init?.method === "POST") {
+          development = true;
+          return json(session);
+        }
+        return json({ session: development ? session : null });
+      }
+      if (
+        url.endsWith("/app-development?expected_session_id=session") &&
+        init?.method === "DELETE"
+      ) {
+        development = false;
+        return new Response(null, { status: 204 });
+      }
       if (url.endsWith("/app-installations"))
         return json({
           items: [
@@ -104,14 +124,36 @@ test("shows App inventory and starts the installed revision with an explicit bin
   const details = within(
     screen.getByRole("region", { name: "Device details" }),
   );
-  expect(details.getByText("Daemon software")).toBeTruthy();
-  expect(details.getByText("Agent software")).toBeTruthy();
-  expect(details.getAllByText("Installed 0.9.0")).toHaveLength(2);
-  expect(details.getAllByText("Available 1.0.0")).toHaveLength(2);
+  expect(details.getByText(/Daemon 0\.9\.0/)).toBeTruthy();
+  expect(details.getByText(/Agent 0\.9\.0/)).toBeTruthy();
   expect(
-    details.getByRole("link", { name: "Integrator update instructions" }),
-  ).toBeTruthy();
+    details.getByRole("link", { name: "Daemon update available" }).title,
+  ).toBe("Daemon 1.0.0 is available");
+  expect(
+    details.getByRole("link", { name: "Agent update available" }).title,
+  ).toBe("Agent 1.0.0 is available");
   expect(await screen.findByRole("link", { name: "Robot Check" })).toBeTruthy();
+
+  const toggle = screen.getByRole("switch", { name: "Development mode" });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  const recentRuns = screen.getByRole("heading", { name: "Recent App runs" });
+  expect(
+    recentRuns.compareDocumentPosition(toggle) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await userEvent.click(toggle);
+  await screen.findByText(/Robot Check · source generation 0/);
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  const startDevelopment = calls.find(
+    (call) =>
+      call.init?.method === "POST" && call.url.endsWith("/app-development"),
+  );
+  expect(JSON.parse(String(startDevelopment?.init?.body)).installation_id).toBe(
+    "installation",
+  );
+  await userEvent.click(toggle);
+  await screen.findByRole("combobox", { name: "Development App" });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
   await userEvent.click(screen.getByRole("button", { name: "Start" }));
   expect(await screen.findByText(/Accepted/)).toBeTruthy();
   const start = calls.find((call) => call.url.endsWith("/start"));

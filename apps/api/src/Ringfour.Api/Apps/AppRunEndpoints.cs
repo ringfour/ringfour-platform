@@ -28,7 +28,6 @@ public static class AppRunEndpoints
         var body = await AppProtocol.Read(c.Request, "request_" + kind, ct);
         return await AppCatalogEndpoints.Mutate(c, db, user, robot.OrganizationId, "app." + kind, id.ToString(), body, 202, async () =>
         {
-            if (!config.GetValue("Apps:InstallationsEnabled", false)) throw new ApiException(503, "daemon_upgrade_required", "Enable the App consumers first.");
             await db.Robots.FromSqlInterpolated($"SELECT * FROM robots WHERE id = {robot.Id} FOR UPDATE").AsNoTracking().SingleAsync(ct);
             var current = await db.AppInstallations.SingleAsync(x => x.Id == id, ct);
             var inventory = await db.RobotAppInventories.SingleOrDefaultAsync(x => x.RobotId == robot.Id && x.Supported && x.InstallationsSupported && x.RunsSupported, ct)

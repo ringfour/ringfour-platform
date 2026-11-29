@@ -119,7 +119,7 @@ private (`unlisted`). `listed` means public Hub discovery and is reserved
 for the configured Ringfour publisher organization. The CLI prints the workspace,
 App, release and visibility before submission; public publication requires an
 interactive confirmation or `--yes`. Automation supplies an explicit visibility
-and pass `--yes` when using `--json` to publish a listed release. The server enforces this entitlement independently.
+and pass `--yes` when using `--verbose` to publish a listed release. The server enforces this entitlement independently.
 The command uses Docker's normal
 registry login, verifies the unchanged build inputs/local IDs, pushes images,
 resolves/validates concrete remote digest/platform/config, and freezes the release
@@ -130,7 +130,7 @@ an explicit version bump. Prior release files are immutable; output may be inspe
 after refresh. `--manifest FILE` publishes independently prepared immutable images
 without requiring a local build. API metadata is published last.
 
-Commands support `--json` results and bounded structured errors/nonzero exits.
+Use `--verbose` for full JSON results on supported commands. Existing scripts may also use `--json`.
 Offline validation requires neither login nor running services. Build/publish never
 reload Platform or virtual stacks. Installation and start are separate operations.
 

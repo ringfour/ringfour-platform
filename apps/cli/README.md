@@ -58,6 +58,13 @@ Use `ringfour-cli org select <organization-id>` to select a workspace. `logout`
 removes the stored login and selected workspace. Auth0 tokens are kept in the
 user's credential store, not the config JSON.
 
+## Command output
+
+Commands show a short human-readable result by default. Add `--verbose` to
+an App command for its full JSON result, for example
+`ringfour-cli app push . --verbose`. You can also pass it before the command.
+Existing scripts can continue using `--json`.
+
 ## CLI updates
 
 `ringfour-cli version` shows the installed version. `ringfour-cli update-check`

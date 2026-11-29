@@ -60,7 +60,14 @@ export function RobotDevelopment({
   const installed = installations.filter(
     (item) => item.installed && !item.removed_at,
   );
-  const selected = installation || installed[0]?.id || "";
+  const selected =
+    installed.find((item) => item.id === installation)?.id ??
+    installed[0]?.id ??
+    "";
+  const developmentApp = installed.find(
+    (item) => item.id === session?.installation_id,
+  );
+  const active = session !== null;
   const change = async () => {
     setBusy(true);
     setError("");
@@ -98,7 +105,23 @@ export function RobotDevelopment({
     <StudioSection
       title="Development mode"
       titleId="robot-development-heading"
-      description="Sync code over your LAN. Dependencies and models stay in the installed development image."
+      description="Sync local code to an installed development App over your LAN."
+      actions={
+        <button
+          type="button"
+          role="switch"
+          aria-label="Development mode"
+          aria-checked={active}
+          className="robot-development-switch"
+          disabled={busy || !loaded || (!active && (!selected || activeRun))}
+          onClick={() => void change()}
+        >
+          <span className="robot-development-track" aria-hidden="true" />
+          <span aria-hidden="true">
+            {busy ? "Changing…" : active ? "On" : "Off"}
+          </span>
+        </button>
+      }
     >
       {error && (
         <p role="alert" className="text-destructive">
@@ -108,8 +131,10 @@ export function RobotDevelopment({
       {session ? (
         <>
           <p>
-            Session {session.session_id} · source generation{" "}
-            {session.generation}
+            {developmentApp
+              ? (apps[developmentApp.app_id]?.name ?? "Development App")
+              : "Development App"}{" "}
+            · source generation {session.generation}
           </p>
           <p>
             Expires {new Date(session.expires_at).toLocaleString()}. Ending the
@@ -119,22 +144,22 @@ export function RobotDevelopment({
           <pre>
             <code>{`ringfour-cli app dev connect --robot ${robotId}\nringfour-cli app dev sync\nringfour-cli app dev restart --follow`}</code>
           </pre>
-          <button type="button" disabled={busy} onClick={() => void change()}>
-            End development session
-          </button>
         </>
       ) : (
         <>
-          <p>
-            Install an image built with <code>app build --development</code>{" "}
-            first. The robot must be idle before entering development mode.
-          </p>
-          <label>
+          {!installed.length && (
+            <p>
+              Install an App built with <code>app build --development</code> to
+              get started.
+            </p>
+          )}
+          <label className="robot-development-app">
             Development App
             <select
               value={selected}
               onChange={(event) => setInstallation(event.target.value)}
-              disabled={busy}
+              disabled={busy || !installed.length}
+              className="studio-field"
             >
               {!installed.length && <option value="">No installed Apps</option>}
               {installed.map((item) => (
@@ -144,13 +169,6 @@ export function RobotDevelopment({
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            disabled={busy || !loaded || !selected || activeRun}
-            onClick={() => void change()}
-          >
-            Enable development mode
-          </button>
           {activeRun && (
             <p>Stop the current App before enabling development mode.</p>
           )}
