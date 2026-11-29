@@ -1,4 +1,13 @@
-import { BookText, Bot, Grid2x2, Home, Library, Menu, X } from "lucide-react";
+import {
+  BookText,
+  Bot,
+  ChartGantt,
+  Grid2x2,
+  Home,
+  Library,
+  Menu,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type StudioView, studioPath } from "@/lib/location";
 import { StudioWorkspace } from "./StudioBackLink";
@@ -10,6 +19,7 @@ const NAV_ITEMS = [
   { label: "Hub", view: "store", icon: Library },
   { label: "Robots", view: "robots", icon: Bot },
   { label: "Logbook", view: "logbook", icon: BookText },
+  { label: "Timeline", view: "timeline", icon: ChartGantt },
 ] as const;
 export function StudioShell({
   children,
@@ -65,11 +75,7 @@ export function StudioShell({
             key={target}
             href={studioPath(target, workspace)}
             aria-label={label}
-            aria-current={
-              view === target || (target === "logbook" && view === "timeline")
-                ? "page"
-                : undefined
-            }
+            aria-current={view === target ? "page" : undefined}
             onClick={() => setMobileOpen(false)}
           >
             <Icon size={22} strokeWidth={1.75} aria-hidden="true" />

@@ -27,7 +27,7 @@ export function eventTitle(event: Pick<AppLogbookEvent, "type" | "payload">) {
       .replace(/^./, (letter) => letter.toUpperCase())
   );
 }
-export function eventTone(event: AppLogbookEvent) {
+export function eventTone(event: Pick<AppLogbookEvent, "type" | "payload">) {
   const state = String(event.payload.state ?? event.payload.event_type ?? "");
   if (
     /fail|reject|interrupt|refus|guard_tripped/.test(`${event.type} ${state}`)

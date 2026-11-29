@@ -181,8 +181,22 @@ jobs:
             VITE_AUTH0_DOMAIN=${{ env.AUTH0_DOMAIN }}
             VITE_AUTH0_CLIENT_ID=${{ env.AUTH0_WEB_CLIENT_ID }}
             VITE_AUTH0_AUDIENCE=${{ env.AUTH0_AUDIENCE }}
-      - uses: docker/build-push-action@v6
+      - name: Build and push Daemon
+        uses: docker/build-push-action@v6
         id: daemon
+        continue-on-error: true
+        with:
+          context: apps/daemon
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-daemon:${{ env.RELEASE_IMAGE_TAG }}
+      - name: Wait before retrying the Daemon push
+        if: steps.daemon.outcome == 'failure'
+        run: sleep 10
+      - name: Retry Daemon build and push
+        if: steps.daemon.outcome == 'failure'
+        uses: docker/build-push-action@v6
+        id: daemon_retry
         with:
           context: apps/daemon
           platforms: linux/amd64,linux/arm64
@@ -192,8 +206,14 @@ jobs:
         env:
           API_DIGEST: ${{ steps.api.outputs.digest }}
           STUDIO_DIGEST: ${{ steps.studio.outputs.digest }}
-          DAEMON_DIGEST: ${{ steps.daemon.outputs.digest }}
+          DAEMON_DIGEST: ${{ steps.daemon.outcome == 'success' && steps.daemon.outputs.digest || steps.daemon_retry.outputs.digest }}
         run: |
+          for digest in "$API_DIGEST" "$STUDIO_DIGEST" "$DAEMON_DIGEST"; do
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "A required image push did not produce a valid digest." >&2
+              exit 1
+            fi
+          done
           printf 'RINGFOUR_API_IMAGE=%s-api@%s\nRINGFOUR_STUDIO_IMAGE=%s-studio@%s\n' \
             "$IMAGE_PREFIX" "$API_DIGEST" "$IMAGE_PREFIX" "$STUDIO_DIGEST" > dist/images.env
           printf '%s-daemon@%s\n' "$IMAGE_PREFIX" "$DAEMON_DIGEST" > dist/daemon-image.txt

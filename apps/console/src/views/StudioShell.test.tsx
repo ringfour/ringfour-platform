@@ -33,7 +33,14 @@ test("sidebar owns main navigation and mobile navigation returns focus", async (
   expect(container.querySelector(".studio-sidebar")?.contains(navigation)).toBe(
     true,
   );
-  for (const label of ["Home", "Apps", "Hub", "Robots", "Logbook"]) {
+  for (const label of [
+    "Home",
+    "Apps",
+    "Hub",
+    "Robots",
+    "Logbook",
+    "Timeline",
+  ]) {
     expect(
       within(navigation)
         .getByRole("link", { name: label })
@@ -99,7 +106,7 @@ test("account tools and organization dropdown share the restored top bar", () =>
   );
   const account = screen.getByRole("navigation", { name: "Studio toolbar" });
   const rail = screen.getByRole("navigation", { name: "Main navigation" });
-  expect(within(rail).getAllByRole("link")).toHaveLength(5);
+  expect(within(rail).getAllByRole("link")).toHaveLength(6);
   expect(account.closest(".studio-sidebar")).toBeNull();
   for (const name of ["Organizations", "System health", "My profile"]) {
     expect(within(rail).queryByRole("link", { name })).toBeNull();
@@ -121,7 +128,7 @@ test("account tools and organization dropdown share the restored top bar", () =>
   ).toBe("org");
 });
 
-test("Timeline keeps Logbook selected in main navigation", () => {
+test("Timeline has its own navigation link after Logbook", () => {
   render(
     <StudioShell workspaces={[]} workspace="org" view="timeline">
       <main />
@@ -132,7 +139,11 @@ test("Timeline keeps Logbook selected in main navigation", () => {
   });
   expect(
     within(navigation)
-      .getByRole("link", { name: "Logbook" })
+      .getByRole("link", { name: "Timeline" })
       .getAttribute("aria-current"),
   ).toBe("page");
+  const links = within(navigation).getAllByRole("link");
+  expect(
+    links.slice(-2).map((link) => link.getAttribute("aria-label")),
+  ).toEqual(["Logbook", "Timeline"]);
 });

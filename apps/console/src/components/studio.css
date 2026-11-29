@@ -812,7 +812,6 @@
   z-index: 3;
 }
 .timeline-markers button {
-  --marker-color: var(--color-accent-text);
   width: 16px;
   min-width: 16px;
   height: 16px;
@@ -826,15 +825,54 @@
   transform: translate(-50%, -50%);
   pointer-events: auto;
 }
-.timeline-markers button[data-kind="failure"] {
+.studio-timeline [data-kind] {
+  --marker-color: #c5cecb;
+}
+.studio-timeline [data-kind="run"] {
+  --marker-color: #83b9fa;
+}
+.studio-timeline [data-kind="interaction"] {
+  --marker-color: var(--color-accent-text);
+}
+.studio-timeline [data-kind="settings"] {
+  --marker-color: #c3a0fa;
+}
+.studio-timeline [data-kind="robot"] {
+  --marker-color: #e6cf74;
+}
+.studio-timeline [data-kind="failure"] {
   --marker-color: var(--color-danger);
 }
-.timeline-markers button[data-kind="evidence"] {
+.studio-timeline [data-kind="evidence"] {
   --marker-color: var(--color-ready-text);
+}
+.studio-timeline [data-kind="mixed"] {
+  --marker-color: #e29bc9;
+}
+.timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-block: 12px;
+  font-size: 0.75rem;
+  color: var(--color-muted-foreground);
+}
+.timeline-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.timeline-legend li::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--marker-color);
 }
 .timeline-markers button:hover,
 .timeline-markers button[aria-pressed="true"] {
   background: var(--marker-color);
+  color: #111314;
   transform: translate(-50%, -50%) scale(1.12);
 }
 .timeline-markers button:focus-visible {
@@ -847,16 +885,10 @@
   margin: 8px 12px 16px;
   padding: 16px 18px;
   border: 1px solid #51595a;
-  border-left: 3px solid var(--color-accent-text);
+  border-left: 3px solid var(--marker-color);
   border-radius: 4px;
   background: #1b1e1f;
   box-shadow: 0 8px 24px #0005;
-}
-.timeline-event-card[data-kind="failure"] {
-  border-left-color: var(--color-danger);
-}
-.timeline-event-card[data-kind="evidence"] {
-  border-left-color: var(--color-ready-text);
 }
 .timeline-event-card small {
   display: block;
@@ -892,6 +924,7 @@
 .timeline-event-list button {
   padding: 6px 8px;
   border: 1px solid #505758;
+  border-left: 3px solid var(--marker-color);
   border-radius: 4px;
   text-align: left;
 }

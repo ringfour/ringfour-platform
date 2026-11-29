@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { StudioTime } from "@/components/StudioTime";
 import { apiFetchAll } from "@/lib/api";
-import { eventTitle } from "@/lib/app-history";
+import { eventTitle, eventTone } from "@/lib/app-history";
 import type { AppLogbookEvent } from "@/lib/apps";
 import { resourcePath, useLocation } from "@/lib/location";
 import { runStateLabel } from "@/views/RunStatus";
@@ -27,7 +27,7 @@ type Marker = {
   type: string;
   occurred_at: string;
   received_at: string;
-  payload: { message?: string; evidence?: unknown[] };
+  payload: Record<string, unknown> & { message?: string; evidence?: unknown[] };
 };
 type TimelineTooltip = {
   id: string;
@@ -41,6 +41,39 @@ const eventLabel = (event: Marker) => {
     return "Evidence recorded";
   return eventTitle(event);
 };
+const eventKinds = {
+  run: "Run lifecycle",
+  interaction: "Decisions",
+  settings: "Settings",
+  robot: "Robot activity",
+  evidence: "Evidence",
+  failure: "Failures",
+  note: "Other events",
+  mixed: "Mixed events",
+} as const;
+
+function eventKind(event: Marker): keyof typeof eventKinds {
+  if (eventTone(event) === "danger") return "failure";
+  if (
+    event.type.startsWith("app.artifact.") ||
+    (Array.isArray(event.payload?.evidence) && event.payload.evidence.length)
+  )
+    return "evidence";
+  if (event.type.startsWith("human.interaction.")) return "interaction";
+  if (event.type.startsWith("app.settings.")) return "settings";
+  if (/^(?:robot|agent|device)\./.test(event.type)) return "robot";
+  if (
+    /^(?:app\.run|mission)\./.test(event.type) &&
+    !event.type.includes(".logbook.")
+  )
+    return "run";
+  return "note";
+}
+
+function groupKind(events: Marker[]) {
+  const kind = eventKind(events[0]);
+  return events.every((event) => eventKind(event) === kind) ? kind : "mixed";
+}
 const hour = 3600000;
 const clock = (time: number) =>
   new Date(time).toLocaleTimeString(undefined, {
@@ -398,6 +431,15 @@ export function RunTimeline({
       </p>
       {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbar}
       {!preview && (
+        <ul className="timeline-legend" aria-label="Event colors">
+          {Object.entries(eventKinds).map(([kind, label]) => (
+            <li key={kind} data-kind={kind}>
+              {label}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!preview && (
         <p className="timeline-hint">
           Drag a track to pan · Scroll to pan · Ctrl or ⌘ + scroll to zoom
         </p>
@@ -594,17 +636,7 @@ export function RunTimeline({
                     <button
                       key={key}
                       type="button"
-                      data-kind={
-                        items.some((item) => /fail/.test(item.type))
-                          ? "failure"
-                          : items.some(
-                                (item) =>
-                                  Array.isArray(item.payload?.evidence) &&
-                                  item.payload.evidence.length > 0,
-                              )
-                            ? "evidence"
-                            : "interaction"
-                      }
+                      data-kind={groupKind(items)}
                       style={{
                         left:
                           Math.min(
@@ -681,7 +713,11 @@ export function RunTimeline({
                 groups,
                 ([key, { items }]) =>
                   selection === "group:" + robot.id + ":" + key && (
-                    <div className="timeline-event-card" key={key}>
+                    <div
+                      className="timeline-event-card"
+                      data-kind={groupKind(items)}
+                      key={key}
+                    >
                       <strong>
                         {items.length} events near{" "}
                         {clock(Date.parse(items[0].occurred_at))}
@@ -691,6 +727,7 @@ export function RunTimeline({
                           <button
                             type="button"
                             key={e.event_id}
+                            data-kind={eventKind(e)}
                             onClick={() => inspect(e.event_id)}
                           >
                             {clock(Date.parse(e.occurred_at))} · {eventLabel(e)}
@@ -703,14 +740,7 @@ export function RunTimeline({
               {chosenEvent?.robot_id === robot.id && (
                 <section
                   className="timeline-event-card"
-                  data-kind={
-                    /fail/.test(chosenEvent.type)
-                      ? "failure"
-                      : Array.isArray(chosenEvent.payload?.evidence) &&
-                          chosenEvent.payload.evidence.length > 0
-                        ? "evidence"
-                        : "interaction"
-                  }
+                  data-kind={eventKind(chosenEvent)}
                   aria-label="Selected timeline event"
                 >
                   <button

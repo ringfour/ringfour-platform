@@ -88,11 +88,11 @@ test("keeps simultaneous executions selectable and exposes the recorded event ti
   );
   fireEvent.blur(first);
   expect(first.getAttribute("href")).toBe("/runs/first?workspace=org");
-  await userEvent.click(
-    await screen.findByRole("button", {
-      name: "Decision requested: Inspect weld?",
-    }),
-  );
+  const decision = await screen.findByRole("button", {
+    name: "Decision requested: Inspect weld?",
+  });
+  expect(decision.dataset.kind).toBe("interaction");
+  await userEvent.click(decision);
   expect(
     screen.getByRole("region", { name: "Selected timeline event" }),
   ).toBeTruthy();
@@ -109,11 +109,11 @@ test("keeps simultaneous executions selectable and exposes the recorded event ti
   expect(
     screen.queryByRole("region", { name: "Selected timeline event" }),
   ).toBeNull();
-  await userEvent.click(
-    screen.getByRole("button", {
-      name: "Evidence recorded: Inspection photo captured",
-    }),
-  );
+  const evidence = screen.getByRole("button", {
+    name: "Evidence recorded: Inspection photo captured",
+  });
+  expect(evidence.dataset.kind).toBe("evidence");
+  await userEvent.click(evidence);
   expect(
     screen.getByRole("heading", { name: "Inspection photo captured" }),
   ).toBeTruthy();
