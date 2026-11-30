@@ -1,0 +1,11 @@
+{
+  "pages": [
+    "index",
+    "installation",
+    "sign-in",
+    "configuration",
+    "build-and-publish",
+    "install-and-run",
+    "commands"
+  ]
+}

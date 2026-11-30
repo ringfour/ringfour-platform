@@ -133,6 +133,9 @@ test("shows App inventory and starts the installed revision with an explicit bin
     details.getByRole("link", { name: "Agent update available" }).title,
   ).toBe("Agent 1.0.0 is available");
   expect(await screen.findByRole("link", { name: "Robot Check" })).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "Choose an App" }).getAttribute("href"),
+  ).toBe("/apps?workspace=org&robot=robot");
 
   const toggle = screen.getByRole("switch", { name: "Development mode" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");

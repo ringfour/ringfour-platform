@@ -358,6 +358,29 @@ test("an App installed on another robot remains installable from the selected ro
   ).toBe("/apps/app?workspace=org&install=1&robot=one&release=second-revision");
 });
 
+test("the App detail robot selector includes robots without an installation", async () => {
+  setup({ owned: true, installed: true });
+  window.history.replaceState(null, "", "/apps/app/overview?workspace=org");
+  render(
+    <AppsPage
+      organizationId="org"
+      workspaceRole="developer"
+      focusAppId="app"
+    />,
+  );
+  const selector = await screen.findByRole("combobox", { name: "Robot" });
+  expect(
+    within(selector).getByRole("option", { name: "Robot One · Not installed" }),
+  ).toBeTruthy();
+  await userEvent.selectOptions(selector, "robot:one");
+  expect(window.location.search).toContain("robot=one");
+  expect(
+    (await screen.findByRole("link", { name: "Install App" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/apps/app?workspace=org&install=1&robot=one&release=second-revision");
+});
+
 test.each([{ owned: true }, { imported: true }])(
   "Hub excludes Apps already in the drawer (%o)",
   async (options) => {

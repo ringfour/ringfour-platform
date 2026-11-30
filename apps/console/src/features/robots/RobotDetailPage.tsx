@@ -113,7 +113,7 @@ export function RobotDetailPage(props: RobotDetailScope) {
             <div className="flex flex-wrap gap-2">
               <a
                 className="button-primary"
-                href={studioPath("store", robot.organization_id, "", {
+                href={studioPath("apps", robot.organization_id, "", {
                   robot: robotId,
                 })}
               >

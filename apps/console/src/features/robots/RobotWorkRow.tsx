@@ -135,12 +135,7 @@ export function RobotWorkRow({
         ) : online === true && machine.runs ? (
           <a
             className="button-primary"
-            href={studioPath(
-              machine.installedApps.length ? "apps" : "store",
-              workspace,
-              "",
-              { robot: machine.id },
-            )}
+            href={studioPath("apps", workspace, "", { robot: machine.id })}
           >
             Choose an App →
           </a>

@@ -89,7 +89,9 @@ jobs:
             sh -n "$script"
           done
           python -m py_compile scripts/package-cli-release.py
+          python -m py_compile scripts/package-public-docs.py
           python -m py_compile scripts/build-python-artifacts.py
+          python -m unittest discover -s scripts -p 'test_package_public_docs.py'
 
   release-build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -161,6 +163,17 @@ jobs:
           uv build --wheel --python 3.13 --out-dir "$PWD/dist" apps/cli
           uv tool run --isolated --python 3.13 --from "$(realpath dist/*.whl)" ringfour-cli --help
           uv tool run --isolated --python 3.13 --from "$(realpath dist/*.whl)" ringfour-cli app bundle fetch --help
+      - name: Package and validate public CLI docs
+        run: |
+          uv venv "$RUNNER_TEMP/ringfour-docs-cli" --python 3.13
+          uv pip install --python "$RUNNER_TEMP/ringfour-docs-cli/bin/python" dist/ringfour_cli-*.whl
+          python scripts/package-public-docs.py \
+            --wheel "$(realpath dist/ringfour_cli-*.whl)" \
+            --cli-python "$RUNNER_TEMP/ringfour-docs-cli/bin/python" \
+            --release-tag "main-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --source-commit "$GITHUB_SHA" \
+            --output dist/ringfour-cli-docs.tar.gz \
+            --require-clean-docs
       - uses: docker/build-push-action@v6
         id: api
         with:
@@ -235,7 +248,8 @@ jobs:
           tar -C dist -czf deployment.tar.gz compose.yml compose.registry.yml compose.registry.s3.yml deployment.sh .env.example README.md images.env
           mv deployment.tar.gz dist/
           rm dist/compose.yml dist/compose.registry.yml dist/compose.registry.s3.yml dist/deployment.sh dist/.env.example dist/README.md dist/images.env
-          (cd dist && sha256sum ./*.whl ./python-artifacts.tar.gz ./deployment.tar.gz ./daemon-image.txt ./daemon-version.txt ./robot-update.* | sed 's|  \./|  |' > SHA256SUMS)
+          (cd dist && sha256sum ./*.whl ./python-artifacts.tar.gz ./deployment.tar.gz ./ringfour-cli-docs.tar.gz ./daemon-image.txt ./daemon-version.txt ./robot-update.* | sed 's|  \./|  |' > SHA256SUMS)
+          (cd dist && sha256sum -c SHA256SUMS)
           export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
           export CONSOLE_ORIGIN=http://127.0.0.1:5173
           export API_PORT= CONSOLE_PORT=
@@ -288,6 +302,7 @@ jobs:
         env:
           RELEASE_ASSET_DIR: ${{ steps.assets.outputs.directory }}
         run: |
+          (cd "$RELEASE_ASSET_DIR" && sha256sum -c SHA256SUMS)
           if [ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]; then
             echo 'A newer main commit is queued. Skipping publication.'
             exit 0

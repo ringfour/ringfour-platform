@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="150" viewBox="0 0 920 150" role="img" aria-labelledby="title desc">
+  <title id="title">App release flow</title>
+  <desc id="desc">The CLI builds target images from App source, publishes them to a registry, and the robot pulls a matching image for installation.</desc>
+  <rect width="920" height="150" fill="#f5f4f1"/>
+  <g fill="#fff" stroke="#d5d3cf" stroke-width="2">
+    <rect x="16" y="39" width="172" height="72" rx="4"/>
+    <rect x="249" y="39" width="172" height="72" rx="4"/>
+    <rect x="482" y="39" width="172" height="72" rx="4"/>
+    <rect x="715" y="39" width="189" height="72" rx="4"/>
+  </g>
+  <g fill="#202522" font-family="Inter,Arial,sans-serif" font-size="16" text-anchor="middle">
+    <text x="102" y="81">App source</text>
+    <text x="335" y="81">Buildx target image</text>
+    <text x="568" y="81">Registry</text>
+    <text x="809" y="81">Robot Daemon</text>
+  </g>
+  <g fill="none" stroke="#bd5b23" stroke-width="3" stroke-linecap="square">
+    <path d="M198 75h40m-10-10 10 10-10 10M431 75h40m-10-10 10 10-10 10M664 75h40m-10-10 10 10-10 10"/>
+  </g>
+</svg>

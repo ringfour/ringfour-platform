@@ -139,6 +139,7 @@ export function AppsPage(props: AppsScope) {
       installations={focusedInstallations}
       robots={robots}
       selected={selectedInstallation}
+      targetRobotId={robotFilter}
       section={focusedSection}
       revision={revisionChoices[focusAppId ?? ""]?.find(
         (item) =>
