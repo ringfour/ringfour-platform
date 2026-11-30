@@ -1,7 +1,7 @@
-from dataclasses import replace
 import json
 import threading
 import uuid
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -418,7 +418,7 @@ def test_lan_endpoint_requires_owner_configured_address(setup):
 
 @pytest.mark.parametrize("setup", [True], indirect=True)
 def test_lan_address_change_stops_old_binding(setup):
-    executor, engine, run = setup
+    executor, _engine, run = setup
     executor.settings = replace(executor.settings, app_lan_address="192.168.1.42")
     executor.start(run)
     executor.settings = replace(executor.settings, app_lan_address="192.168.1.43")
