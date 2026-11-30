@@ -194,6 +194,10 @@ def publish(settings, executor, run_id):
         observation["failure"] = (
             None if row["failure_json"] is None else json.loads(row["failure_json"])
         )
+        if row["state"] == "running":
+            observation["endpoints"] = json.loads(row["endpoints_json"])
+        else:
+            observation["endpoints"] = []
         fingerprint = app_validation.digest(observation)
         previous = conn.execute(
             "SELECT fingerprint FROM app_run_reports WHERE run_id=?", (run_id,)
@@ -271,7 +275,11 @@ def publish(settings, executor, run_id):
             )
             reports.append(report)
         if previous and previous[0] == fingerprint and not reports:
-            return
+            latest = conn.execute("SELECT body_json FROM app_observation_outbox WHERE route='observations' AND json_extract(body_json,'$.runs[0].run_id')=? ORDER BY sequence DESC LIMIT 1", (run_id,)).fetchone()
+            if latest:
+                last = json.loads(latest[0])["runs"][0]["observed_at"]
+                if (datetime.fromisoformat(now) - datetime.fromisoformat(last)).total_seconds() < 30:
+                    return
         sequence = conn.execute(
             "SELECT last_sequence+1 FROM app_observation_streams WHERE route='observations'"
         ).fetchone()[0]
@@ -328,6 +336,9 @@ async def launch(settings, executor, operation, client):
             or revision["app_id"] != snapshot["app_id"]
             or app_validation.digest(manifest) != snapshot["manifest_digest"]
         ):
+            raise EngineError("revision_unavailable")
+        declared = manifest.get("endpoints", [])
+        if snapshot.get("endpoints", []) not in ([], declared):
             raise EngineError("revision_unavailable")
         app_validation.validate_configuration(manifest, snapshot["configuration"])
         if app_validation.configuration_environment(manifest, snapshot["configuration"]) != snapshot.get("configuration_environment", {}):

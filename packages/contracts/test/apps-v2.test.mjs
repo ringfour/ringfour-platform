@@ -71,3 +71,14 @@ test("v2 canonical bytes and digest bind its optional declarations", async () =>
   assert.equal(digest, golden.digest);
   assert.equal(canonical, golden.json);
 });
+
+
+test("declared HTTP endpoints are bounded and unique", async () => {
+  const manifest = await load("manifest");
+  const withEndpoints = {...manifest, endpoints: [{name: "dashboard", port: 7860, protocol: "http"}]};
+  assert.equal(validateManifest(withEndpoints), withEndpoints);
+  assert.throws(() => validateManifest({...withEndpoints, endpoints: [...withEndpoints.endpoints, {name: "dashboard", port: 7861, protocol: "http"}]}), /duplicate_endpoint/);
+  assert.throws(() => validateManifest({...withEndpoints, endpoints: [...withEndpoints.endpoints, {name: "other", port: 7860, protocol: "http"}]}), /duplicate_endpoint/);
+  assert.throws(() => validateManifest({...withEndpoints, endpoints: [{name: "dashboard", port: 7860, protocol: "tcp"}]}), /invalid_manifest/);
+  assert.throws(() => validateManifest({...withEndpoints, endpoints: [{name: "dashboard", port: 0, protocol: "http"}]}), /invalid_manifest/);
+});

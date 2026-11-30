@@ -23,7 +23,7 @@ from ringfour_daemon.main import create_app
 
 @pytest.fixture
 def setup(tmp_path):
-    yield from make_engine_setup.__wrapped__(tmp_path)
+    yield from make_engine_setup.__wrapped__(tmp_path, None)
 
 
 def test_run_credential_survives_replacement(setup):

@@ -63,6 +63,7 @@ public sealed class AppInstallation
     public Guid? AvailableRevisionId { get; set; }
     public string? InstalledBinding { get; set; }
     public string? Candidate { get; set; }
+    public bool LanEnabled { get; set; }
     public DateTimeOffset? LastObservedAt { get; set; }
     public Guid? SelectedSettingsRevisionId { get; set; }
     public DateTimeOffset? RemovedAt { get; set; }
@@ -141,6 +142,7 @@ public sealed class AppRun
     public Guid InstallationId { get; set; }
     public Guid StartOperationId { get; set; }
     public string Snapshot { get; set; } = "{}";
+    public string Endpoints { get; set; } = "[]";
     public string State { get; set; } = "accepted";
     public Guid RequestedByUserId { get; set; }
     public DateTimeOffset RequestedAt { get; set; }

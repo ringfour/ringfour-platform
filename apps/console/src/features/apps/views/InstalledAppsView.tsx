@@ -42,19 +42,22 @@ export function InstalledAppsView({
   );
   const installedAppIds = new Set(
     installations
-      .filter((item) => item.installed && !item.removed_at)
+      .filter(
+        (item) =>
+          item.installed &&
+          !item.removed_at &&
+          (!robotFilter || item.robot_id === robotFilter),
+      )
       .map((item) => item.app_id),
   );
   const search = query.trim().toLowerCase();
-  const uninstalled = robotFilter
-    ? []
-    : Object.values(apps).filter(
-        (app) =>
-          !installedAppIds.has(app.id) &&
-          `${app.name} ${app.app_key} ${app.description}`
-            .toLowerCase()
-            .includes(search),
-      );
+  const uninstalled = Object.values(apps).filter(
+    (app) =>
+      !installedAppIds.has(app.id) &&
+      `${app.name} ${app.app_key} ${app.description}`
+        .toLowerCase()
+        .includes(search),
+  );
   const visible = current.flatMap((installation) => {
     const app = apps[installation.app_id];
     const robot = robots.find((item) => item.id === installation.robot_id);
@@ -80,7 +83,7 @@ export function InstalledAppsView({
               <div className="relative">
                 <select
                   id="apps-robot-filter"
-                  aria-label="Filter installed Apps by robot"
+                  aria-label="Filter Apps by robot"
                   value={robotFilter}
                   onChange={(event) => setQuery("robot", event.target.value)}
                   className="studio-field appearance-none py-2 pl-3 pr-9 text-sm text-foreground"
@@ -167,7 +170,10 @@ export function InstalledAppsView({
           {uninstalled.map((app) => (
             <a
               key={app.id}
-              href={appPath(app.id, workspace)}
+              href={
+                appPath(app.id, workspace) +
+                (robotFilter ? `&robot=${encodeURIComponent(robotFilter)}` : "")
+              }
               className="store-listing-card"
             >
               <div className="store-card-media">
@@ -183,7 +189,11 @@ export function InstalledAppsView({
                 </div>
                 <p className="store-card-description">{app.description}</p>
                 <div className="store-card-footer">
-                  <span>Not installed</span>
+                  <span>
+                    {robotFilter
+                      ? "Not installed on this robot"
+                      : "Not installed"}
+                  </span>
                   <span className="store-card-link">
                     Open App <ArrowRight size={16} aria-hidden="true" />
                   </span>

@@ -85,6 +85,7 @@ public static class AppRunEndpoints
                     ["runtime_settings_revision_id"] = runtimeSettingsRevisionId?.ToString(),
                     ["runtime_settings"] = runtimeSettingsValues?.DeepClone(),
                     ["initial_settings_application_id"] = initialSettingsApplicationId?.ToString(),
+                    ["endpoints"] = current.LanEnabled ? (manifest["endpoints"]?.DeepClone() ?? new JsonArray()) : new JsonArray(),
                     ["image"] = binding["image"]!.DeepClone() };
                 if (development is not null) snapshot["development"] = development;
                 run = new AppRun { Id = Guid.NewGuid(), OrganizationId = robot.OrganizationId, RobotId = robot.Id, InstallationId = id, StartOperationId = operation.Id,
@@ -142,7 +143,8 @@ public static class AppRunEndpoints
         ["start_operation_id"] = r.StartOperationId.ToString(), ["snapshot"] = JsonNode.Parse(r.Snapshot), ["state"] = r.State, ["requested_by"] = r.RequestedByUserId.ToString(),
         ["requested_at"] = AppProtocol.Timestamp(r.RequestedAt), ["started_at"] = AppInstallationEndpoints.Stamp(r.StartedAt), ["ended_at"] = AppInstallationEndpoints.Stamp(r.EndedAt),
         ["observed_at"] = AppInstallationEndpoints.Stamp(r.ObservedAt), ["received_at"] = AppInstallationEndpoints.Stamp(r.ReceivedAt), ["exit_code"] = r.ExitCode,
-        ["failure"] = r.Failure is null ? null : JsonNode.Parse(r.Failure), ["completed_at"] = AppInstallationEndpoints.Stamp(r.CompletedAt) };
+        ["failure"] = r.Failure is null ? null : JsonNode.Parse(r.Failure), ["completed_at"] = AppInstallationEndpoints.Stamp(r.CompletedAt),
+        ["endpoints"] = r.State == "running" ? JsonNode.Parse(r.Endpoints) : new JsonArray() };
     internal static async Task<AppRun> Read(Guid id, HttpContext c, RingfourDbContext db, CancellationToken ct)
     {
         var run = await db.AppRuns.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw ApiException.NotFound("Run is not accessible.");

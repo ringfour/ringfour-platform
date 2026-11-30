@@ -30,6 +30,9 @@ export function validateManifest(manifest) {
     if (targets.has(platform)) fail("ambiguous_target");
     targets.add(platform);
   }
+  const endpoints = manifest.endpoints ?? [];
+  if (new Set(endpoints.map(item => item.name)).size !== endpoints.length ||
+      new Set(endpoints.map(item => item.port)).size !== endpoints.length) fail("duplicate_endpoint");
   const required = new Set(manifest.capabilities.required.map(canonicalJson));
   if (manifest.capabilities.optional.some(p => required.has(canonicalJson(p)))) fail("overlapping_capability");
   const config = manifest.configuration.schema;

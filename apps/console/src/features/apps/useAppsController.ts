@@ -300,11 +300,13 @@ export function useAppsController({
   );
   const selectedInstallation = selectedInstallationId
     ? focusedInstallations.find((item) => item.id === selectedInstallationId)
-    : currentInstallations.length === 1
-      ? currentInstallations[0]
-      : undefined;
+    : robotFilter
+      ? currentInstallations.find((item) => item.robot_id === robotFilter)
+      : currentInstallations.length === 1
+        ? currentInstallations[0]
+        : undefined;
   const focusedRobot = robots.find(
-    (robot) => robot.id === selectedInstallation?.robot_id,
+    (robot) => robot.id === (selectedInstallation?.robot_id ?? robotFilter),
   );
   const detail = !!focusedApp;
   const focusedSection = ["overview", "settings", "files", "activity"].includes(

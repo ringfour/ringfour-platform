@@ -206,6 +206,11 @@ export function AppsPage(props: AppsScope) {
           organizationId={organizationId}
           installation={selectedInstallation}
           runs={runs}
+          revision={revisionChoices[focusAppId ?? ""]?.find(
+            (item) => item.id === selectedInstallation?.installed?.revision_id,
+          )}
+          canOperate={canOperate}
+          onChanged={refreshAfterOperation}
           token={token}
         />
       )}

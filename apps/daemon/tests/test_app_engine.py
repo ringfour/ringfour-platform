@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 import threading
 import uuid
@@ -64,7 +65,9 @@ class FakeEngine:
                 "Image": body["Image"],
                 "HostConfig": body["HostConfig"],
                 "Config": body,
-                "NetworkSettings": {"Networks": {"apps": {"NetworkID": "network-id"}}},
+                "NetworkSettings": {"Networks": {"apps": {"NetworkID": "network-id"}},
+                                    "Ports": {port: [{"HostIp": bindings[0]["HostIp"], "HostPort": "32781"}]
+                                              for port, bindings in body["HostConfig"].get("PortBindings", {}).items()}},
                 "State": {
                     "Status": "created",
                     "Running": False,
@@ -94,7 +97,7 @@ class FakeEngine:
 
 
 @pytest.fixture
-def setup(tmp_path):
+def setup(tmp_path, request):
     db = str(tmp_path / "daemon.db")
     migrate(db)
     robot, ns, installation, run, operation = [uid() for _ in range(5)]
@@ -127,7 +130,7 @@ def setup(tmp_path):
                 uid(),
                 image,
                 uid(),
-                json.dumps({"image": image, "configuration": {"sample_count": 2}, "configuration_environment": {"SAMPLE_COUNT": "2", "APP_READY": "false"}}),
+                json.dumps({"image": image, "configuration": {"sample_count": 2}, "configuration_environment": {"SAMPLE_COUNT": "2", "APP_READY": "false"}, "endpoints": ([{"name": "dashboard", "port": 7860, "protocol": "http"}] if getattr(request, "param", False) else [])}),
                 "2026-11-23T12:00:00Z",
                 "2026-11-23T12:00:00Z",
             ),
@@ -378,3 +381,66 @@ def test_development_snapshot_requires_a_development_image_before_creating_conta
     with pytest.raises(app_engine.EngineError,match='revision_unavailable'):
         executor.create(run)
     assert not engine.containers
+
+
+@pytest.mark.parametrize("setup", [True], indirect=True)
+def test_declared_lan_endpoint_uses_allocated_port_and_survives_recovery(setup):
+    executor, engine, run = setup
+    executor.settings = replace(executor.settings, app_lan_address="192.168.1.42")
+    row = executor.start(run)
+    create = next(call[2]["json"] for call in engine.calls if call[1] == "/containers/create")
+    assert create["ExposedPorts"] == {"7860/tcp": {}}
+    assert create["HostConfig"]["PortBindings"] == {"7860/tcp": [{"HostIp": "192.168.1.42", "HostPort": ""}]}
+    with connect(executor.settings.db_path) as conn:
+        endpoints = json.loads(conn.execute("SELECT endpoints_json FROM app_runs WHERE run_id=?", (run,)).fetchone()[0])
+    assert endpoints[0]["host_port"] == 32781
+    assert endpoints[0]["host_ip"] == "192.168.1.42"
+    replacement = app_engine.Executor(executor.settings, engine)
+    replacement.lock = executor.lock
+    replacement.identity = executor.identity
+    assert replacement.reconcile(run)["state"] == "running"
+    container = engine.container(row["container_id"])
+    container["HostConfig"]["PortBindings"]["9999/tcp"] = [{"HostIp": "0.0.0.0", "HostPort": "9999"}]
+    with pytest.raises(app_engine.EngineError, match="ownership_conflict"):
+        replacement.reconcile(run)
+    container["HostConfig"]["PortBindings"].pop("9999/tcp")
+    assert executor.stop(run)["state"] == "stopped"
+    with connect(executor.settings.db_path) as conn:
+        assert conn.execute("SELECT endpoints_json FROM app_runs WHERE run_id=?", (run,)).fetchone()[0] == "[]"
+
+
+@pytest.mark.parametrize("setup", [True], indirect=True)
+def test_lan_endpoint_requires_owner_configured_address(setup):
+    executor, engine, run = setup
+    with pytest.raises(app_engine.EngineError, match="lan_address_unavailable"):
+        executor.create(run)
+    assert not engine.containers
+
+@pytest.mark.parametrize("setup", [True], indirect=True)
+def test_lan_address_change_stops_old_binding(setup):
+    executor, engine, run = setup
+    executor.settings = replace(executor.settings, app_lan_address="192.168.1.42")
+    executor.start(run)
+    executor.settings = replace(executor.settings, app_lan_address="192.168.1.43")
+    assert executor.reconcile(run)["state"] == "stopped"
+    with connect(executor.settings.db_path) as conn:
+        assert conn.execute("SELECT endpoints_json FROM app_runs WHERE run_id=?", (run,)).fetchone()[0] == "[]"
+
+@pytest.mark.parametrize("setup", [True], indirect=True)
+def test_lan_address_change_before_start_removes_unstarted_container(setup):
+    executor, engine, run = setup
+    executor.settings = replace(executor.settings, app_lan_address="192.168.1.42")
+    executor.create(run)
+    executor.settings = replace(executor.settings, app_lan_address="192.168.1.43")
+    assert executor.reconcile(run)["state"] == "interrupted"
+    assert not engine.containers
+    assert not any(path.endswith("/start") for _, path, _ in engine.calls)
+
+@pytest.mark.parametrize("setup", [True], indirect=True)
+def test_lan_publish_failure_does_not_start_unconfirmed_container(setup):
+    executor, engine, run = setup
+    executor.settings = replace(executor.settings, app_lan_address="192.168.1.42")
+    engine.fail = "/containers/create"
+    with pytest.raises(app_engine.EngineError, match="endpoint_publish_failed"):
+        executor.create(run)
+    assert not any(path.endswith("/start") for _, path, _ in engine.calls)

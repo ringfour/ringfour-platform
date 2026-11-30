@@ -26,7 +26,7 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
         public JsonObject Input => new(){["revision_id"]=Revision["id"]!.DeepClone(),["share_id"]=null,["configuration"]=Revision["manifest"]!["configuration"]!["defaults"]!.DeepClone()};
         public async ValueTask DisposeAsync(){Socket.Abort();Socket.Dispose();Owner.Dispose();Device.Dispose();await Factory.DisposeAsync();await Registry.DisposeAsync();}
     }
-    private async Task<Scenario> Setup(bool supported=true, bool manifestV2=false, bool? negotiatedManifestV2=null, bool liveSettings=false, bool automaticDispatch=false, bool uninstallSupported=false)
+    private async Task<Scenario> Setup(bool supported=true, bool manifestV2=false, bool? negotiatedManifestV2=null, bool liveSettings=false, bool automaticDispatch=false, bool uninstallSupported=false, bool lanEndpoints=false)
     {
         var registry=new RegistryFixture();var options=registry.Configuration().ToDictionary(x=>x.Key,x=>x.Value);options["Apps:LiveSettingsEnabled"]=liveSettings.ToString();options["Apps:InstallationSweepMilliseconds"]="3600000";
         var factory=new ApiFactory(postgres.ConnectionString,extraConfiguration:options,automaticAppDispatch:automaticDispatch);var owner=factory.CreateAuthenticatedClient("auth0|"+Guid.NewGuid());
@@ -37,7 +37,7 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
         await Json(await machine.PostAsJsonAsync("/v1/device/app-protocol/negotiate",new {session_id=session,deployment_namespace=ns,supported_app_protocol_versions=new[]{1},supports_app_installations=supported,supports_app_runs=supported,supports_manifest_v2=negotiatedManifestV2??manifestV2,supports_live_settings=liveSettings,supports_app_uninstall=uninstallSupported}));
         var report=Fixture("base101_inventory");report["deployment_namespace"]=ns.ToString();report["report_id"]=Guid.NewGuid().ToString();await Json(await machine.PutAsJsonAsync("/v1/device/app-inventory",report));
         var manifestPath=manifestV2?"contracts/fixtures/apps/v2/manifest.json":"contracts/fixtures/apps/v1/manifest.json";
-        var manifest=JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,manifestPath)))!.AsObject();manifest["app_key"]="check-"+Guid.NewGuid().ToString("N");manifest["targets"]![0]!["image"]=registry.Image;
+        var manifest=JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,manifestPath)))!.AsObject();if(lanEndpoints) manifest["endpoints"]=new JsonArray(new JsonObject { ["name"]="dashboard", ["port"]=7860, ["protocol"]="http" });manifest["app_key"]="check-"+Guid.NewGuid().ToString("N");manifest["targets"]![0]!["image"]=registry.Image;
         var revision=await Json(await Post(owner,$"/v1/organizations/{org}/app-revisions",new JsonObject{["manifest"]=manifest,["visibility"]="unlisted"}));
         return new Scenario{Factory=factory,Registry=registry,Owner=owner,Device=machine,Socket=socket,Robot=robot,Organization=org,Namespace=ns,Revision=revision};
     }
@@ -188,8 +188,9 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
     {
         await using var s=await Setup(manifestV2:true,liveSettings:true);
         var install=await Json(await Post(s.Owner,$"/v1/robots/{s.Robot}/app-installations",s.Input));
-        await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",Applied(s,await Command(s,install))));
         var path=$"/v1/app-installations/{install["installation_id"]}";
+        await Error(await s.Owner.PutAsJsonAsync(path+"/lan-endpoints",new {enabled=true}),409,"stale_installation");
+        await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",Applied(s,await Command(s,install))));
         var binding=(await Json(await s.Owner.GetAsync(path)))["installed"]!;
         var accepted=await Json(await Post(s.Owner,path+"/start",StartInput(binding)));
         var snapshot=(await Json(await s.Owner.GetAsync($"/v1/app-runs/{accepted["run_id"]}")))["snapshot"]!;
@@ -534,6 +535,35 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
         sync["state"]="answered";sync["outcome"]="yes";sync["applied_response_id"]=submitted["response"]!["response_id"]!.DeepClone();sync["updated_at"]=AppProtocol.Timestamp(DateTimeOffset.UtcNow);
         await Json(await s.Device.PutAsJsonAsync($"/v1/device/interactions/{request}",sync));var applied=await Json(await s.Owner.GetAsync(interaction));Assert.Equal("applied",applied["response"]!["status"]!.ToString());
         var events=await Json(await s.Owner.GetAsync($"/v1/organizations/{s.Organization}/app-logbook?run_id={accepted["run_id"]}"));Assert.Contains(events["items"]!.AsArray(),x=>x!["type"]!.ToString()=="human.interaction.answered");
+    }
+
+    [Fact]
+    public async Task Lan_endpoints_require_scoped_opt_in_and_observed_binding()
+    {
+        await using var s=await Setup(manifestV2:true, liveSettings:true, lanEndpoints:true);
+        var install=await Json(await Post(s.Owner,$"/v1/robots/{s.Robot}/app-installations",s.Input));
+        await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",Applied(s,await Command(s,install))));
+        var path=$"/v1/app-installations/{install["installation_id"]}";
+        var binding=(await Json(await s.Owner.GetAsync(path)))["installed"]!;
+        var disabled=await Json(await Post(s.Owner,path+"/start",StartInput(binding)));
+        Assert.Empty((await Json(await s.Owner.GetAsync($"/v1/app-runs/{disabled["run_id"]}")))["snapshot"]!["endpoints"]!.AsArray());
+        await Command(s,disabled);
+        await Error(await s.Owner.PutAsJsonAsync(path+"/lan-endpoints",new {enabled=true}),409,"execution_conflict");
+        var stopped=RunReport(s,disabled,"failed");await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",stopped));
+        using var stranger=s.Factory.CreateAuthenticatedClient("auth0|"+Guid.NewGuid());
+        await Error(await stranger.PutAsJsonAsync(path+"/lan-endpoints",new {enabled=true}),404,"not_found");
+        var enabled=await Json(await s.Owner.PutAsJsonAsync(path+"/lan-endpoints",new {enabled=true}));Assert.True(enabled["lan_enabled"]!.GetValue<bool>());Assert.Equal("dashboard",enabled["endpoints"]![0]!["name"]!.ToString());
+        var accepted=await Json(await Post(s.Owner,path+"/start",StartInput(binding)));
+        var runPath=$"/v1/app-runs/{accepted["run_id"]}";
+        var run=await Json(await s.Owner.GetAsync(runPath));Assert.Equal("dashboard",run["snapshot"]!["endpoints"]![0]!["name"]!.ToString());
+        await Command(s,accepted);
+        var report=RunReport(s,accepted,"running");
+        report["runs"]![0]!["endpoints"]=new JsonArray(new JsonObject { ["name"]="dashboard", ["port"]=7860, ["protocol"]="http", ["host_ip"]="192.168.1.42", ["host_port"]=32781, ["state"]="published", ["observed_at"]=report["runs"]![0]!["observed_at"]!.DeepClone() });
+        await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",report));
+        Assert.Equal(32781,(await Json(await s.Owner.GetAsync(runPath)))["endpoints"]![0]!["host_port"]!.GetValue<int>());
+        var invalid=report.DeepClone();invalid["report_id"]=Guid.NewGuid().ToString();invalid["report_sequence"]=++s.Sequence;invalid["runs"]![0]!["endpoints"]![0]!["port"]=9999;
+        await Error(await s.Device.PutAsJsonAsync("/v1/device/app-observations",invalid),409,"invalid_observation");
+        await Error(await stranger.GetAsync(runPath),404,"not_found");
     }
 
 }

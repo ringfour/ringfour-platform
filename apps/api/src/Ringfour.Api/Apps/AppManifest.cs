@@ -13,6 +13,10 @@ public static class AppManifest
     public static JsonObject Validate(string json)
     {
         var manifest = AppProtocol.Validate(json, "manifest");
+        if (manifest["endpoints"] is JsonArray endpoints &&
+            (endpoints.Select(x => x!["name"]!.GetValue<string>()).Distinct().Count() != endpoints.Count ||
+             endpoints.Select(x => x!["port"]!.GetValue<int>()).Distinct().Count() != endpoints.Count))
+            throw ApiException.InvalidInput("Endpoint names and container ports must be unique.");
         var targets = manifest["targets"]!.AsArray();
         if (targets.Select(t => $"{t!["os"]}/{t["architecture"]}").Distinct().Count() != targets.Count)
             throw ApiException.InvalidInput("Image target platforms must be unique.");

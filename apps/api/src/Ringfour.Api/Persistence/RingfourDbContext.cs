@@ -443,6 +443,7 @@ public sealed class RingfourDbContext(DbContextOptions<RingfourDbContext> option
             e.Property(x => x.RobotId).HasColumnName("robot_id"); e.Property(x => x.AppId).HasColumnName("app_id"); e.Property(x => x.ImportId).HasColumnName("import_id"); e.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id");
             e.Property(x => x.CreatedAt).HasColumnName("created_at"); e.Property(x => x.AvailableRevisionId).HasColumnName("available_revision_id");
             e.Property(x => x.InstalledBinding).HasColumnName("installed_binding").HasColumnType("jsonb"); e.Property(x => x.Candidate).HasColumnName("candidate").HasColumnType("jsonb"); e.Property(x => x.LastObservedAt).HasColumnName("last_observed_at");
+            e.Property(x => x.LanEnabled).HasColumnName("lan_enabled").HasDefaultValue(false);
             e.Property(x => x.SelectedSettingsRevisionId).HasColumnName("selected_settings_revision_id");
             e.Property(x => x.RemovedAt).HasColumnName("removed_at");
             e.HasIndex(x => new { x.RobotId, x.AppId }).IsUnique().HasFilter("removed_at IS NULL");
@@ -533,6 +534,7 @@ public sealed class RingfourDbContext(DbContextOptions<RingfourDbContext> option
             e.ToTable("app_runs"); e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id"); e.Property(x => x.OrganizationId).HasColumnName("organization_id"); e.Property(x => x.RobotId).HasColumnName("robot_id");
             e.Property(x => x.InstallationId).HasColumnName("installation_id"); e.Property(x => x.StartOperationId).HasColumnName("start_operation_id"); e.Property(x => x.Snapshot).HasColumnName("snapshot").HasColumnType("jsonb");
+            e.Property(x => x.Endpoints).HasColumnName("endpoints").HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
             e.Property(x => x.State).HasColumnName("state").HasMaxLength(16); e.Property(x => x.RequestedByUserId).HasColumnName("requested_by_user_id"); e.Property(x => x.RequestedAt).HasColumnName("requested_at");
             e.Property(x => x.StartedAt).HasColumnName("started_at"); e.Property(x => x.EndedAt).HasColumnName("ended_at"); e.Property(x => x.ObservedAt).HasColumnName("observed_at"); e.Property(x => x.ReceivedAt).HasColumnName("received_at");
             e.Property(x => x.AppliedSettingsRevisionId).HasColumnName("applied_settings_revision_id");

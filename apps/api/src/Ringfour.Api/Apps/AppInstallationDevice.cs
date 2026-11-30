@@ -128,7 +128,7 @@ public static class AppInstallationDevice
                     if (o.Kind == "uninstall")
                     {
                         if (incoming["installed"] is not null || incoming["candidate"] is not null) throw Invalid();
-                        installation.InstalledBinding = null; installation.Candidate = null;
+                        installation.InstalledBinding = null; installation.Candidate = null; installation.LanEnabled = false;
                         installation.SelectedSettingsRevisionId = null; installation.RemovedAt = observed;
                     }
                     else
@@ -136,6 +136,7 @@ public static class AppInstallationDevice
                         if (incoming["installed"] is null) throw Invalid();
                         Match(incoming["installed"]!,release!,operationId,true);
                         var binding = incoming["installed"]!.DeepClone().AsObject(); binding["observed_at"] = incoming["observed_at"]!.DeepClone();
+                        if (!JsonNode.DeepEquals(oldBinding?["revision_id"], binding["revision_id"])) installation.LanEnabled = false;
                         installation.InstalledBinding = binding.ToJsonString(); installation.Candidate = null; installation.RemovedAt = null;
                         if (release!.AsObject().ContainsKey("runtime_settings_revision_id"))
                             installation.SelectedSettingsRevisionId = release["runtime_settings_revision_id"] is null ? null : Guid.Parse(release["runtime_settings_revision_id"]!.GetValue<string>());

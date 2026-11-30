@@ -86,6 +86,9 @@ def validate_manifest(manifest):
     if version not in (1, 2):
         raise ValueError("Unsupported App manifest version")
     validate(manifest, "manifest" if version == 1 else "manifest_v2")
+    endpoints = manifest.get("endpoints", [])
+    if len({item["name"] for item in endpoints}) != len(endpoints) or len({item["port"] for item in endpoints}) != len(endpoints):
+        raise ValueError("Endpoint names and container ports must be unique")
     if version == 2:
         mappings = manifest["configuration"].get("environment", {})
         if len(mappings) > 32:

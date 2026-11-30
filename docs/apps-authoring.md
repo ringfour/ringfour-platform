@@ -176,3 +176,24 @@ enabled. The command builds the declared targets and obtains the repository
 from Ringfour. The local `targets[].repository` field is only needed for the
 legacy external-registry flow. The API verifies image digests and sizes before
 creating a deployable revision.
+
+## LAN HTTP endpoints
+
+Manifest v2 Apps may declare HTTP services in `app.yaml`:
+
+```yaml
+endpoints:
+  - name: dashboard
+    port: 7860
+    protocol: http
+```
+
+Names and TCP container ports must be unique; ports are 1–65535. The App should
+bind its HTTP listener to `0.0.0.0` in its container. WebSocket upgrades use the
+same HTTP endpoint. The declaration is frozen into the release manifest, but
+publication stays disabled until a robot operator enables it for an installation.
+A different installed release requires a new approval.
+Docker chooses the actual host port. The App Overview shows the observed LAN URL
+while the run is active. No Ringfour authentication or TLS is added to the App's
+HTTP server; Apps needing authentication must implement it. Remote access is not
+provided.

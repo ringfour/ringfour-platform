@@ -13,7 +13,7 @@ from ringfour_daemon.db import connect
 
 @pytest.fixture
 def setup(tmp_path):
-    yield from make_engine_setup.__wrapped__(tmp_path)
+    yield from make_engine_setup.__wrapped__(tmp_path, None)
 
 
 def operation(executor, run, kind="start"):

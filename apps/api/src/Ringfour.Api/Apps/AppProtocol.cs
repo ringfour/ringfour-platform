@@ -22,6 +22,7 @@ public static class AppProtocol
                 ["$ref"] = "https://contracts.ringfour.dev/device/apps/v1/protocol.schema.json#/$defs/" + definition }), options));
         foreach (var definition in new[] { "publish", "share", "import", "registry_grant", "install", "configure", "update", "rollback", "uninstall", "start", "stop" })
             schemas["request_" + definition] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/apps/v1/requests.schema.json#/$defs/" + definition + "\"}", options);
+        schemas["lan_endpoint_policy"] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/apps/v1/requests.schema.json#/$defs/lan_endpoint_policy\"}", options);
         schemas["settings_write"] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/apps/v2/settings.schema.json#/$defs/settings_write\"}", options);
         foreach (var definition in new[] { "revision", "application", "settings_state", "saved_for_next_start", "pending_application" })
             schemas["settings_" + definition] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/apps/v2/settings.schema.json#/$defs/" + definition + "\"}", options);

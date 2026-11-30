@@ -287,6 +287,18 @@
           "$ref": "https://contracts.ringfour.dev/apps/v1/manifest.schema.json#/$defs/imageReference"
         }
       }
+    },
+    "lan_endpoint_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }

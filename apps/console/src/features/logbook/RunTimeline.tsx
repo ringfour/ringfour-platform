@@ -7,18 +7,13 @@ import type { AppLogbookEvent } from "@/lib/apps";
 import { resourcePath, useLocation } from "@/lib/location";
 import { runStateLabel } from "@/views/RunStatus";
 import "@/components/studio.css";
+import {
+  type TimelineRun as Clip,
+  type TimelineRobot as Robot,
+  RunTimelineView,
+  timelineGroupKind,
+} from "./RunTimelineView";
 
-type Robot = { id: string; name: string };
-type Clip = {
-  id: string;
-  robot: Robot;
-  app: string;
-  version?: string | number;
-  state: string;
-  created_at: string;
-  updated_at?: string;
-  person?: string;
-};
 type Marker = {
   event_id: string;
   robot_id: string;
@@ -28,13 +23,6 @@ type Marker = {
   occurred_at: string;
   received_at: string;
   payload: Record<string, unknown> & { message?: string; evidence?: unknown[] };
-};
-type TimelineTooltip = {
-  id: string;
-  heading: string;
-  detail: string;
-  left: number;
-  top: number;
 };
 const eventLabel = (event: Marker) => {
   if (Array.isArray(event.payload?.evidence) && event.payload.evidence.length)
@@ -70,10 +58,6 @@ function eventKind(event: Marker): keyof typeof eventKinds {
   return "note";
 }
 
-function groupKind(events: Marker[]) {
-  const kind = eventKind(events[0]);
-  return events.every((event) => eventKind(event) === kind) ? kind : "mixed";
-}
 const hour = 3600000;
 const clock = (time: number) =>
   new Date(time).toLocaleTimeString(undefined, {
@@ -147,7 +131,6 @@ export function RunTimeline({
     !query.get("until") && hasActive && !focusedRun,
   );
   const [selection, select] = useState("");
-  const [tooltip, setTooltip] = useState<TimelineTooltip | null>(null);
   const [events, setEvents] = useState<Marker[] | null>(null);
   const [error, setError] = useState(false);
   const span = hours * hour;
@@ -247,31 +230,20 @@ export function RunTimeline({
     location.searchParams.set("hours", String(hours));
     window.history.replaceState(window.history.state, "", location);
   }, [preview, follow, end, hours]);
+  const timelineEvents = (events ?? []).map((event) => ({
+    event_id: event.event_id,
+    robot_id: event.robot_id,
+    run_id: event.execution_id,
+    occurred_at: event.occurred_at,
+    message: event.payload?.message,
+    label: eventLabel(event),
+    kind: eventKind(event),
+  }));
   const chosenRun = runs.find((run) => run.id === selection);
   const chosenEvent = events?.find((event) => event.event_id === selection);
   function inspect(id: string) {
     setFollow(false);
     select(id);
-    setTooltip(null);
-  }
-  function showTooltip(
-    element: HTMLElement,
-    id: string,
-    heading: string,
-    detail: string,
-  ) {
-    const rect = element.getBoundingClientRect();
-    const width = Math.min(260, window.innerWidth - 24);
-    setTooltip({
-      id,
-      heading,
-      detail,
-      left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
-      top:
-        rect.bottom + 88 < window.innerHeight
-          ? rect.bottom + 8
-          : Math.max(8, rect.top - 88),
-    });
   }
   const [customError, setCustomError] = useState("");
   function move(to: number) {
@@ -284,8 +256,6 @@ export function RunTimeline({
     move(end + ((next - hours) * hour) / 2);
     setHours(next);
   }
-  const position = (t: number) =>
-    Math.max(0, Math.min(100, ((t - start) * 100) / span));
   const now = Date.now();
   const toolbarHost =
     typeof document !== "undefined"
@@ -444,338 +414,112 @@ export function RunTimeline({
           Drag a track to pan · Scroll to pan · Ctrl or ⌘ + scroll to zoom
         </p>
       )}
-      <div className="timeline-track timeline-axis">
-        <span>Robot</span>
-        <div>
-          {[0, 0.5, 1].map((f) => (
-            <small key={f}>{clock(start + span * f)}</small>
-          ))}
-        </div>
-      </div>
-      {tracks.map((robot) => {
-        const clips = runs
-          .filter((run) => run.robot.id === robot.id)
-          .map((run) => {
-            const left = Date.parse(run.created_at);
-            const live = [
-              "running",
-              "preparing",
-              "queued",
-              "accepted",
-            ].includes(run.state);
-            const knownEnd =
-              [
-                "succeeded",
-                "stopped",
-                "interrupted",
-                "cancelled",
-                "failed",
-              ].includes(run.state) && !!run.updated_at;
-            const right = live
-              ? now
-              : knownEnd
-                ? Date.parse(run.updated_at!)
-                : left;
-            return { run, left, right, uncertain: !live && !knownEnd };
-          })
-          .filter((c) => c.left <= end && c.right >= start)
-          .sort((a, b) => a.left - b.left);
-        const laneHeight = 48;
-        const laneOffset = 24;
-        const lanes: { id: string; app: string; end: number }[] = [];
-        const placedClips = clips.map((clip) => {
-          let lane = lanes.findIndex(
-            (item) =>
-              item.app === clip.run.app &&
-              item.end <= Math.max(clip.left, start),
-          );
-          if (lane < 0) {
-            lane = lanes.length;
-            lanes.push({ id: clip.run.id, app: clip.run.app, end: 0 });
-          }
-          lanes[lane].end = Math.max(clip.right, clip.left + span * 0.025);
-          return { ...clip, lane };
-        });
-        const trackHeight =
-          laneOffset + Math.max(1, lanes.length) * laneHeight + 8;
-        const markers = (events ?? []).filter(
-          (e) =>
-            e.robot_id === robot.id &&
-            Date.parse(e.occurred_at) >= start &&
-            Date.parse(e.occurred_at) <= end,
-        );
-        const groups = new Map<string, { lane: number; items: Marker[] }>();
-        for (const marker of markers) {
-          const lane =
-            placedClips.find((clip) => clip.run.id === marker.execution_id)
-              ?.lane ?? 0;
-          const bucket = Math.min(
-            11,
-            Math.floor((position(Date.parse(marker.occurred_at)) * 12) / 100),
-          );
-          const key = lane + ":" + bucket;
-          const existing = groups.get(key);
-          if (existing) existing.items.push(marker);
-          else groups.set(key, { lane, items: [marker] });
-        }
-        return (
-          <div className="timeline-track" key={robot.id}>
-            <div
-              className="timeline-track-label"
-              style={{ minHeight: trackHeight }}
-            >
-              <a
-                href={resourcePath("robots", robot.id, workspace)}
-                title={robot.name}
-              >
-                {robot.name}
-              </a>
-              {lanes.map((lane, index) => (
-                <span
-                  className="timeline-lane-name"
-                  key={lane.id}
-                  style={{ top: laneOffset + index * laneHeight + 20 }}
-                  title={lane.app}
-                >
-                  {lane.app}
-                </span>
-              ))}
-            </div>
-            <div
-              className="timeline-lanes"
-              onPointerDown={(event) => {
-                if (preview || event.target !== event.currentTarget) return;
-                drag.current = {
-                  x: event.clientX,
-                  end,
-                  width: event.currentTarget.clientWidth,
-                };
-                event.currentTarget.setPointerCapture(event.pointerId);
-              }}
-              onPointerMove={(event) => {
-                if (!drag.current) return;
-                setFollow(false);
-                setEnd(
-                  drag.current.end -
-                    ((event.clientX - drag.current.x) * span) /
-                      Math.max(1, drag.current.width),
-                );
-              }}
-              onPointerUp={(event) => {
-                drag.current = null;
-                if (event.currentTarget.hasPointerCapture?.(event.pointerId))
-                  event.currentTarget.releasePointerCapture(event.pointerId);
-              }}
-            >
-              <div
-                className="timeline-rail"
-                style={{ height: trackHeight - laneOffset }}
-                aria-hidden="true"
-              />
-              {now >= start && now < end + 60000 && (
-                <span
-                  className="timeline-now"
-                  style={{ left: position(now) + "%", height: trackHeight }}
-                  title="Now"
-                />
-              )}
-              {placedClips.map(({ run, left, right, uncertain, lane }) => {
-                const label =
-                  run.app +
-                  (run.version ? " v" + run.version : "") +
-                  " · " +
-                  runStateLabel(run.state) +
-                  (uncertain ? " · End unknown" : "");
-                return (
-                  <a
-                    href={resourcePath("runs", run.id, workspace)}
-                    className="timeline-clip"
-                    key={run.id}
-                    data-state={run.state}
-                    aria-label={label}
-                    aria-describedby={
-                      tooltip?.id === run.id
-                        ? "timeline-floating-tooltip"
-                        : undefined
-                    }
-                    onMouseEnter={(event) =>
-                      showTooltip(
-                        event.currentTarget,
-                        run.id,
-                        `${run.app}${run.version ? " v" + run.version : ""}`,
-                        `${runStateLabel(run.state)} · ${clock(left)} – ${["running", "preparing", "queued", "accepted"].includes(run.state) ? "Now" : clock(right)}`,
-                      )
-                    }
-                    onFocus={(event) =>
-                      showTooltip(
-                        event.currentTarget,
-                        run.id,
-                        `${run.app}${run.version ? " v" + run.version : ""}`,
-                        `${runStateLabel(run.state)} · ${clock(left)} – ${["running", "preparing", "queued", "accepted"].includes(run.state) ? "Now" : clock(right)}`,
-                      )
-                    }
-                    onMouseLeave={() => setTooltip(null)}
-                    onBlur={() => setTooltip(null)}
-                    style={{
-                      left: position(left) + "%",
-                      width: position(right) - position(left) + "%",
-                      top: laneOffset + lane * laneHeight + 2,
-                    }}
+      <RunTimelineView
+        robots={tracks}
+        runs={runs}
+        events={timelineEvents}
+        start={start}
+        end={end}
+        now={now}
+        clock={clock}
+        stateLabel={runStateLabel}
+        robotHref={(robot) => resourcePath("robots", robot.id, workspace)}
+        runHref={(run) => resourcePath("runs", run.id, workspace)}
+        selectedEventId={selection}
+        onSelectMarker={(_, id) => inspect(id)}
+        lanePointerHandlers={{
+          onPointerDown: (event) => {
+            if (preview || event.target !== event.currentTarget) return;
+            drag.current = {
+              x: event.clientX,
+              end,
+              width: event.currentTarget.clientWidth,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          },
+          onPointerMove: (event) => {
+            if (!drag.current) return;
+            setFollow(false);
+            setEnd(
+              drag.current.end -
+                ((event.clientX - drag.current.x) * span) /
+                  Math.max(1, drag.current.width),
+            );
+          },
+          onPointerUp: (event) => {
+            drag.current = null;
+            if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+              event.currentTarget.releasePointerCapture(event.pointerId);
+          },
+        }}
+        renderTrackDetails={(robot, groups) => (
+          <>
+            {Array.from(
+              groups,
+              ([key, { items: markers }]) =>
+                selection === "group:" + robot.id + ":" + key && (
+                  <div
+                    className="timeline-event-card"
+                    data-kind={timelineGroupKind(markers)}
+                    key={key}
                   >
-                    {label}
-                  </a>
-                );
-              })}
-              <div style={{ height: trackHeight }} />
-              {groups.size > 0 && (
-                <div
-                  className="timeline-markers"
-                  style={{ height: trackHeight }}
-                >
-                  {Array.from(groups, ([key, { lane, items }]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      data-kind={groupKind(items)}
-                      style={{
-                        left:
-                          Math.min(
-                            98,
-                            Math.max(
-                              2,
-                              position(Date.parse(items[0].occurred_at)),
-                            ),
-                          ) + "%",
-                        top: laneOffset + lane * laneHeight + 35,
-                      }}
-                      aria-label={
-                        items.length === 1
-                          ? eventLabel(items[0]) +
-                            (items[0].payload?.message &&
-                            items[0].payload.message !== eventLabel(items[0])
-                              ? ": " + items[0].payload.message
-                              : "")
-                          : items.length +
-                            " events near " +
-                            clock(Date.parse(items[0].occurred_at))
-                      }
-                      aria-describedby={
-                        tooltip?.id === key
-                          ? "timeline-floating-tooltip"
-                          : undefined
-                      }
-                      onMouseEnter={(event) =>
-                        showTooltip(
-                          event.currentTarget,
-                          key,
-                          items.length === 1
-                            ? eventLabel(items[0])
-                            : `${items.length} events`,
-                          items.length === 1
-                            ? `${items[0].payload?.message ?? "Recorded event"} · ${clock(Date.parse(items[0].occurred_at))}`
-                            : `Near ${clock(Date.parse(items[0].occurred_at))}`,
-                        )
-                      }
-                      onFocus={(event) =>
-                        showTooltip(
-                          event.currentTarget,
-                          key,
-                          items.length === 1
-                            ? eventLabel(items[0])
-                            : `${items.length} events`,
-                          items.length === 1
-                            ? `${items[0].payload?.message ?? "Recorded event"} · ${clock(Date.parse(items[0].occurred_at))}`
-                            : `Near ${clock(Date.parse(items[0].occurred_at))}`,
-                        )
-                      }
-                      onMouseLeave={() => setTooltip(null)}
-                      onBlur={() => setTooltip(null)}
-                      aria-pressed={
-                        selection ===
-                        (items.length === 1
-                          ? items[0].event_id
-                          : "group:" + robot.id + ":" + key)
-                      }
-                      onClick={() =>
-                        inspect(
-                          items.length === 1
-                            ? items[0].event_id
-                            : "group:" + robot.id + ":" + key,
-                        )
-                      }
-                    >
-                      {items.length === 1 ? "" : items.length}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {Array.from(
-                groups,
-                ([key, { items }]) =>
-                  selection === "group:" + robot.id + ":" + key && (
-                    <div
-                      className="timeline-event-card"
-                      data-kind={groupKind(items)}
-                      key={key}
-                    >
-                      <strong>
-                        {items.length} events near{" "}
-                        {clock(Date.parse(items[0].occurred_at))}
-                      </strong>
-                      <div className="timeline-event-list">
-                        {items.map((e) => (
-                          <button
-                            type="button"
-                            key={e.event_id}
-                            data-kind={eventKind(e)}
-                            onClick={() => inspect(e.event_id)}
-                          >
-                            {clock(Date.parse(e.occurred_at))} · {eventLabel(e)}
-                          </button>
-                        ))}
-                      </div>
+                    <strong>
+                      {markers.length} events near{" "}
+                      {clock(Date.parse(markers[0].occurred_at))}
+                    </strong>
+                    <div className="timeline-event-list">
+                      {markers.map((e) => (
+                        <button
+                          type="button"
+                          key={e.event_id}
+                          data-kind={e.kind}
+                          onClick={() => inspect(e.event_id)}
+                        >
+                          {clock(Date.parse(e.occurred_at))} · {e.label}
+                        </button>
+                      ))}
                     </div>
-                  ),
-              )}
-              {chosenEvent?.robot_id === robot.id && (
-                <section
-                  className="timeline-event-card"
-                  data-kind={eventKind(chosenEvent)}
-                  aria-label="Selected timeline event"
+                  </div>
+                ),
+            )}
+            {chosenEvent?.robot_id === robot.id && (
+              <section
+                className="timeline-event-card"
+                data-kind={eventKind(chosenEvent)}
+                aria-label="Selected timeline event"
+              >
+                <button
+                  className="timeline-event-close"
+                  type="button"
+                  onClick={() => select("")}
+                  aria-label="Close event card"
                 >
-                  <button
-                    className="timeline-event-close"
-                    type="button"
-                    onClick={() => select("")}
-                    aria-label="Close event card"
+                  ×
+                </button>
+                <small>{eventLabel(chosenEvent)}</small>
+                <h3>{chosenEvent.payload?.message ?? chosenEvent.type}</h3>
+                <p>
+                  Occurred <StudioTime value={chosenEvent.occurred_at} />
+                </p>
+                <p>
+                  Received <StudioTime value={chosenEvent.received_at} />
+                </p>
+                {chosenEvent.execution_id && (
+                  <a
+                    href={resourcePath(
+                      "runs",
+                      chosenEvent.execution_id,
+                      workspace,
+                    )}
                   >
-                    ×
-                  </button>
-                  <small>{eventLabel(chosenEvent)}</small>
-                  <h3>{chosenEvent.payload?.message ?? chosenEvent.type}</h3>
-                  <p>
-                    Occurred <StudioTime value={chosenEvent.occurred_at} />
-                  </p>
-                  <p>
-                    Received <StudioTime value={chosenEvent.received_at} />
-                  </p>
-                  {chosenEvent.execution_id && (
-                    <a
-                      href={resourcePath(
-                        "runs",
-                        chosenEvent.execution_id,
-                        workspace,
-                      )}
-                    >
-                      View run →
-                    </a>
-                  )}
-                </section>
-              )}
-            </div>
-          </div>
-        );
-      })}
+                    View run →
+                  </a>
+                )}
+              </section>
+            )}
+          </>
+        )}
+      />
       {!preview && pages > 1 && (
         <div className="timeline-tools">
           <button
@@ -833,19 +577,6 @@ export function RunTimeline({
           )}
         </div>
       )}
-      {tooltip &&
-        createPortal(
-          <div
-            id="timeline-floating-tooltip"
-            className="timeline-floating-tooltip"
-            role="tooltip"
-            style={{ left: tooltip.left, top: tooltip.top }}
-          >
-            <strong>{tooltip.heading}</strong>
-            <span>{tooltip.detail}</span>
-          </div>,
-          document.body,
-        )}
     </section>
   );
 }

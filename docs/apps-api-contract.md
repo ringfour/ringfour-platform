@@ -272,3 +272,20 @@ display names. Robot App status optionally includes nullable
 `supports_app_uninstall`: true/false for the current online negotiated session,
 null without current confirmation. Studio never infers removal support from
 cached capability inventory or a daemon version string.
+
+## LAN HTTP endpoints
+
+Manifest v2 may declare up to 16 unique named HTTP container ports. Declarations
+are immutable with the release. `PUT /v1/app-installations/{installation_id}/lan-endpoints`
+accepts `{ "enabled": true | false }` from a workspace operator. It requires an
+installed release with declarations to enable and rejects changes while a run is
+active. A different installed revision clears the approval. Installation reads
+include `lan_enabled` and the installed release's `endpoints` declarations.
+
+A start snapshot contains only the endpoints approved for that run. Daemon run
+observations carry the actual Docker host IP and allocated host port, publication
+state, and observation time. The API accepts observations only for the active
+robot/run and declared name/port pair. Run reads return current endpoint
+observations only while running. Studio treats old receipt times as unknown;
+a published binding is not an HTTP health or reachability check. Endpoints are
+LAN only and do not inherit Ringfour authentication or TLS.

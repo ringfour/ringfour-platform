@@ -482,3 +482,16 @@ def test_canonical_unicode_fixture_matches_api_and_daemon():
         "sha256:" + fingerprint(validate_manifest(fixture["manifest"]))
         == fixture["digest"]
     )
+
+
+def test_v2_http_endpoints_are_frozen_and_unique():
+    manifest = json.loads((CONTRACTS / "fixtures/apps/v2/manifest.json").read_text())
+    manifest["endpoints"] = [{"name": "dashboard", "port": 7860, "protocol": "http"}]
+    assert validate_manifest(manifest)["endpoints"] == manifest["endpoints"]
+    duplicate = copy.deepcopy(manifest)
+    duplicate["endpoints"].append({"name": "dashboard", "port": 7861, "protocol": "http"})
+    with pytest.raises(ValueError, match="unique"):
+        validate_manifest(duplicate)
+    duplicate["endpoints"][1] = {"name": "other", "port": 7860, "protocol": "http"}
+    with pytest.raises(ValueError, match="unique"):
+        validate_manifest(duplicate)

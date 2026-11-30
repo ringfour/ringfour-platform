@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Ringfour.Api.Errors;
@@ -22,6 +23,21 @@ internal static class AppRunDevice
             var observed = DateTimeOffset.Parse(item["observed_at"]!.GetValue<string>()); var state = item["state"]!.GetValue<string>();
             DateTimeOffset? Stamp(string key) => item[key] is null ? null : DateTimeOffset.Parse(item[key]!.GetValue<string>());
             var started = Stamp("started_at"); var ended = Stamp("ended_at"); var exit = item["exit_code"]?.GetValue<int>(); var failure = item["failure"]?.ToJsonString();
+            var endpoints = item["endpoints"] as JsonArray ?? new JsonArray();
+            var allowed = (JsonNode.Parse(run.Snapshot)!["endpoints"] as JsonArray ?? new JsonArray()).ToDictionary(x => x!["name"]!.GetValue<string>());
+            if (state != "running" && endpoints.Count != 0 || endpoints.Count != endpoints.Select(x => x!["name"]!.GetValue<string>()).Distinct().Count()) throw Invalid();
+            foreach (var endpoint in endpoints)
+            {
+                var name = endpoint!["name"]!.GetValue<string>();
+                if (!allowed.TryGetValue(name, out var declaration) ||
+                    endpoint["port"]!.GetValue<int>() != declaration!["port"]!.GetValue<int>() ||
+                    endpoint["protocol"]!.GetValue<string>() != "http" ||
+                    endpoint["state"]!.GetValue<string>() != "published" ||
+                    !IPAddress.TryParse(endpoint["host_ip"]?.GetValue<string>(), out var address) ||
+                    IPAddress.Any.Equals(address) || IPAddress.IPv6Any.Equals(address) || IPAddress.IsLoopback(address) ||
+                    DateTimeOffset.Parse(endpoint["observed_at"]!.GetValue<string>()) > observed)
+                    throw Invalid();
+            }
             if (observed > received.AddMinutes(5) || started > observed || ended > observed || (ended is not null && started > ended) ||
                 (run.StartedAt is not null && run.StartedAt != started) || (run.ObservedAt is not null && observed < run.ObservedAt)) throw Invalid();
             if (!AppRunEndpoints.Active.Contains(run.State))
@@ -36,6 +52,7 @@ internal static class AppRunDevice
                 run.State = state; run.StartedAt = started; run.EndedAt = ended; run.ExitCode = exit; run.Failure = failure;
                 if (!AppRunEndpoints.Active.Contains(state)) run.CompletedAt = received;
                 run.ObservedAt = observed; run.ReceivedAt = received;
+                run.Endpoints = state == "running" ? endpoints.ToJsonString() : "[]";
                 if (firstStart) AppHistoryEndpoints.Event(db,run,"app.run.started",started!.Value,received);
                 if (changedState && !AppRunEndpoints.Active.Contains(state))
                     AppHistoryEndpoints.Event(db,run,"app.run." + (state=="succeeded"?"completed":state),ended??observed,received);

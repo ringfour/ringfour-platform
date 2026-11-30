@@ -187,12 +187,30 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["repository", "digest", "size_bytes", "platform"],
+            "required": [
+              "repository",
+              "digest",
+              "size_bytes",
+              "platform"
+            ],
             "properties": {
-              "repository": { "type": "string" },
-              "digest": { "$ref": "#/$defs/digest" },
-              "size_bytes": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-              "platform": { "enum": ["linux/amd64", "linux/arm64"] }
+              "repository": {
+                "type": "string"
+              },
+              "digest": {
+                "$ref": "#/$defs/digest"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "platform": {
+                "enum": [
+                  "linux/amd64",
+                  "linux/arm64"
+                ]
+              }
             }
           }
         },
@@ -778,6 +796,12 @@
               "type": "null"
             }
           ]
+        },
+        "lan_enabled": {
+          "type": "boolean"
+        },
+        "endpoints": {
+          "$ref": "#/$defs/endpoint_declarations"
         }
       }
     },
@@ -1456,6 +1480,9 @@
               "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
             }
           }
+        },
+        "endpoints": {
+          "$ref": "#/$defs/endpoint_declarations"
         }
       }
     },
@@ -1622,6 +1649,13 @@
               "type": "null"
             }
           ]
+        },
+        "endpoints": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/published_endpoint"
+          }
         }
       },
       "allOf": [
@@ -2263,6 +2297,90 @@
               "type": "null"
             }
           ]
+        }
+      }
+    },
+    "endpoint_declaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "port",
+        "protocol"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "const": "http"
+        }
+      }
+    },
+    "endpoint_declarations": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/endpoint_declaration"
+      }
+    },
+    "published_endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "port",
+        "protocol",
+        "host_ip",
+        "host_port",
+        "state",
+        "observed_at"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "const": "http"
+        },
+        "host_ip": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host_port": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "enum": [
+            "published",
+            "failed"
+          ]
+        },
+        "observed_at": {
+          "$ref": "#/$defs/timestamp"
         }
       }
     }

@@ -36,3 +36,27 @@ The Daemon sets the Agent URL, configuration path and bound runtime URLs/tokens.
 For v2 Apps it also injects validated startup values declared in
 `configuration.environment`. The Daemon supplies run-scoped credentials and an owner-labeled
 artifact volume; see [App runtime](apps-runtime.md). Install preparation pulls and inspects images. Only a run may create and start a workload. See [hosted runs](apps-runs.md) for dispatch.
+
+## App LAN endpoints
+
+App manifest v2 may declare up to 16 named HTTP container ports. Each name and
+port must be unique. Apps must listen on `0.0.0.0` inside their container to
+serve other LAN clients. The installation's `lan_enabled` setting is off by
+default and can be changed by a workspace operator only while the installation
+has no active run and only for an installed release with declarations. Installing
+a different release clears the approval. The start snapshot freezes the approved
+declarations.
+
+Set `RINGFOUR_APP_LAN_ADDRESS` to one explicit robot LAN IP address before
+starting an opted-in App. The Daemon refuses publication without it. For the
+virtual stack, set the value in `../ringfour-virtual/.env`; its
+`compose.yaml` passes it to the Daemon. The Platform server's `.env` does not
+configure the robot Daemon. Docker publishes only declared `port/tcp` keys on
+that IP with an allocated host port;
+reconciliation checks the binding and reports the allocated port. Address
+changes stop an active endpoint run and clear its observation. No host networking,
+router configuration, remote tunnel, or TLS is provided. The operator must
+restrict access with robot network and Docker forwarding firewall rules. Anyone
+who can reach the LAN address can call an App endpoint; Apps needing authentication
+must implement it themselves. Studio permission checks only protect publishing
+and metadata, not LAN requests.

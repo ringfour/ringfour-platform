@@ -16,8 +16,8 @@ vi.mock("@auth0/auth0-react", () => ({
   useAuth0: () => ({ getAccessTokenSilently: token }),
 }));
 
-import { AppsPage } from "@/features/apps/AppsPage";
 import { AppStorePage } from "@/features/apps/AppStorePage";
+import { AppsPage } from "@/features/apps/AppsPage";
 import { Publisher } from "@/features/apps/views/Publisher";
 
 afterEach(() => {
@@ -325,6 +325,37 @@ test("an unlisted workspace publication is in Apps with its publisher before any
   );
   await screen.findByRole("heading", { name: "Install Camera Snapshot Loop" });
   expect(window.location.pathname).toBe("/apps/app/overview");
+});
+
+test("an App installed on another robot remains installable from the selected robot", async () => {
+  setup({ owned: true, installed: true });
+  window.history.replaceState(null, "", "/apps?workspace=org&robot=one");
+  const view = render(
+    <AppsPage organizationId="org" workspaceRole="developer" />,
+  );
+  const card = await screen.findByRole("link", {
+    name: /Camera Snapshot Loop/,
+  });
+  expect(card.getAttribute("href")).toBe(
+    "/apps/app/overview?workspace=org&robot=one",
+  );
+  expect(within(card).getByText("Not installed on this robot")).toBeTruthy();
+
+  act(() => {
+    visit(card.getAttribute("href") ?? "");
+  });
+  view.rerender(
+    <AppsPage
+      organizationId="org"
+      workspaceRole="developer"
+      focusAppId="app"
+    />,
+  );
+  expect(
+    (await screen.findByRole("link", { name: "Install App" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/apps/app?workspace=org&install=1&robot=one&release=second-revision");
 });
 
 test.each([{ owned: true }, { imported: true }])(

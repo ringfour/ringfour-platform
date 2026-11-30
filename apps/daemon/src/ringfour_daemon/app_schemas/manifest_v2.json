@@ -589,6 +589,13 @@
       "required": [
         "protocol"
       ]
+    },
+    "endpoints": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/endpoint"
+      }
     }
   },
   "$defs": {
@@ -680,6 +687,29 @@
               "pattern": "\\s"
             }
           }
+        }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "port",
+        "protocol"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "const": "http"
         }
       }
     }

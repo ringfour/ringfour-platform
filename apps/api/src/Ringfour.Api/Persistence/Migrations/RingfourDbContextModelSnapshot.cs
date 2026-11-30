@@ -415,6 +415,12 @@ namespace Ringfour.Api.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("installed_binding");
 
+                    b.Property<bool>("LanEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("lan_enabled");
+
                     b.Property<DateTimeOffset?>("LastObservedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_observed_at");
@@ -702,6 +708,13 @@ namespace Ringfour.Api.Persistence.Migrations
                     b.Property<DateTimeOffset?>("EndedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ended_at");
+
+                    b.Property<string>("Endpoints")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("endpoints")
+                        .HasDefaultValueSql("'[]'::jsonb");
 
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer")

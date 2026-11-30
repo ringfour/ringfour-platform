@@ -23,7 +23,15 @@ export type AppSchema = {
   properties: Record<string, AppField>;
   required?: string[];
 };
+export type AppEndpoint = { name: string; port: number; protocol: "http" };
+export type PublishedEndpoint = AppEndpoint & {
+  host_ip: string | null;
+  host_port: number | null;
+  state: "published" | "failed";
+  observed_at: string;
+};
 export type AppManifest = {
+  endpoints?: AppEndpoint[];
   app_key: string;
   release: string;
   display: { name: string; description: string };
@@ -91,6 +99,8 @@ export type Candidate = {
   } | null;
 };
 export type Installation = {
+  lan_enabled?: boolean;
+  endpoints?: AppEndpoint[];
   id: string;
   organization_id: string;
   robot_id: string;
@@ -134,7 +144,10 @@ export type AppRun = {
   robot_id: string;
   installation_id: string;
   start_operation_id: string;
+  endpoints?: PublishedEndpoint[];
+  received_at?: string | null;
   snapshot: {
+    endpoints?: AppEndpoint[];
     development?: {
       session_id: string;
       generation: number;

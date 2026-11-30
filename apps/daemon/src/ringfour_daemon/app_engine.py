@@ -246,6 +246,27 @@ class Executor:
                            "eu.ringfour.source-sha256": development["archive_sha256"]})
         return labels
 
+    def expected_bindings(self, row, intent):
+        endpoints = json.loads(row["snapshot_json"]).get("endpoints", [])
+        address = intent["lan_address"]
+        return {f'{entry["port"]}/tcp': [{"HostIp": address, "HostPort": ""}] for entry in endpoints}
+
+    def observed_endpoints(self, container, row, intent, now):
+        declarations = json.loads(row["snapshot_json"]).get("endpoints", [])
+        ports = container.get("NetworkSettings", {}).get("Ports") or {}
+        result = []
+        for entry in declarations:
+            bindings = ports.get(f'{entry["port"]}/tcp')
+            if not isinstance(bindings, list) or len(bindings) != 1:
+                raise EngineError("ownership_conflict")
+            binding = bindings[0]
+            if binding.get("HostIp") != intent["lan_address"] or not str(binding.get("HostPort", "")).isdigit() or not 1 <= int(binding["HostPort"]) <= 65535:
+                raise EngineError("ownership_conflict")
+            result.append({"name": entry["name"], "port": entry["port"], "protocol": "http",
+                           "host_ip": binding["HostIp"], "host_port": int(binding["HostPort"]),
+                           "state": "published", "observed_at": now})
+        return result
+
     def verify(self, container, row, intent):
         if any(
             container.get("Config", {}).get("Labels", {}).get(k) != v
@@ -261,6 +282,19 @@ class Executor:
             != intent["network_id"]
             or (attached != {intent["network_id"]} and not (created and not attached))
         ):
+            raise EngineError("ownership_conflict")
+        expected = self.expected_bindings(row, intent)
+        actual = container.get("HostConfig", {}).get("PortBindings") or {}
+        if container["State"]["Status"] not in ("exited", "dead") and (
+            set(actual) != set(expected) or any(
+                len(actual[key]) != 1 or actual[key][0].get("HostIp") != intent["lan_address"]
+                for key in expected
+            )
+        ):
+            if container["State"].get("Running"):
+                with closing(connect(self.settings.db_path)) as conn, conn:
+                    conn.execute("UPDATE app_engine_intents SET stop_requested=1 WHERE run_id=?", (row["run_id"],))
+                self.engine.request("POST", "/containers/" + container["Id"] + "/stop", params={"t": 10})
             raise EngineError("ownership_conflict")
         if row["container_id"] is not None and row["container_id"] != container["Id"]:
             raise EngineError("ownership_conflict")
@@ -309,11 +343,13 @@ class Executor:
             or image["Config"].get("WorkingDir") != "/workspace"
         ):
             raise EngineError("revision_unavailable")
+        if snapshot.get("endpoints") and not self.settings.app_lan_address:
+            raise EngineError("lan_address_unavailable")
         network = self.engine.network()
         name = "rf-" + row["robot_id"] + "-" + run_id
         with closing(connect(self.settings.db_path)) as conn, conn:
             conn.execute(
-                "INSERT INTO app_engine_intents VALUES (?,?,?,?,?,?,?,0,?)",
+                "INSERT INTO app_engine_intents(run_id,robot_id,deployment_namespace,image_id,network_id,container_name,phase,stop_requested,updated_at,lan_address) VALUES (?,?,?,?,?,?,?,0,?,?)",
                 (
                     run_id,
                     row["robot_id"],
@@ -323,6 +359,7 @@ class Executor:
                     name,
                     "create",
                     utc_now(),
+                    self.settings.app_lan_address if snapshot.get("endpoints") else None,
                 ),
             )
         return self.reconcile(run_id)
@@ -334,6 +371,22 @@ class Executor:
             return self.create(run_id)
         if intent["phase"] == "removed":
             return row
+        if json.loads(row["snapshot_json"]).get("endpoints") and intent["lan_address"] != self.settings.app_lan_address and row["state"] in ACTIVE:
+            container = self.engine.container(row["container_id"] or intent["container_name"])
+            if container:
+                self.verify(container, row, intent)
+                if container["State"].get("Running"):
+                    with closing(connect(self.settings.db_path)) as conn, conn:
+                        conn.execute("UPDATE app_engine_intents SET stop_requested=1 WHERE run_id=?", (run_id,))
+                    self.engine.request("POST", "/containers/" + container["Id"] + "/stop", params={"t": 10})
+                elif container["State"]["Status"] == "created":
+                    self.engine.request("DELETE", "/containers/" + container["Id"])
+                    return self.interrupt(run_id)
+            else:
+                return self.interrupt(run_id)
+            # Reconciliation below records the terminal state and clears published metadata.
+            row, intent = self.row(run_id)
+
         matches = [
             c
             for c in self.engine.owned(
@@ -381,15 +434,24 @@ class Executor:
                     },
                 },
             }
+            bindings = self.expected_bindings(row, intent)
+            if bindings:
+                body["ExposedPorts"] = {key: {} for key in bindings}
+                body["HostConfig"]["PortBindings"] = bindings
             if self.settings.app_runtime_url:
                 body["HostConfig"]["Mounts"] = [app_runtime.volume(self, row)]
             self.fence()
-            self.engine.request(
-                "POST",
-                "/containers/create",
-                params={"name": intent["container_name"]},
-                json=body,
-            )
+            try:
+                self.engine.request(
+                    "POST",
+                    "/containers/create",
+                    params={"name": intent["container_name"]},
+                    json=body,
+                )
+            except EngineError as error:
+                if bindings:
+                    raise EngineError("endpoint_publish_failed") from error
+                raise
             container = self.engine.container(intent["container_name"])
         self.verify(container, row, intent)
         with closing(connect(self.settings.db_path)) as conn, conn:
@@ -412,6 +474,7 @@ class Executor:
             return row
         started = datetime.fromisoformat(started).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         now = utc_now()
+        endpoints = [] if state["Status"] != "running" else self.observed_endpoints(container, row, intent, now)
         stdout, stderr = self.engine.output(container["Id"])
         # Keep the durable prefix if engine retention has rotated earlier bytes.
         # A discontinuity is explicit truncation, never deletion of saved output.
@@ -447,6 +510,7 @@ class Executor:
                     run_id,
                 ),
             )
+            conn.execute("UPDATE app_runs SET endpoints_json=? WHERE run_id=?", (json.dumps(endpoints), run_id))
             if terminal:
                 failure = (
                     None

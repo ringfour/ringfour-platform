@@ -221,6 +221,9 @@ def validate_manifest(value):
     if len(canonical(value).encode()) > 65536:
         raise ValueError("Manifest exceeds 65536 bytes")
     _structure(value, "manifest")
+    endpoints = value.get("endpoints", [])
+    if len({item["name"] for item in endpoints}) != len(endpoints) or len({item["port"] for item in endpoints}) != len(endpoints):
+        raise ValueError("Endpoint names and container ports must be unique")
     platforms = [(target["os"], target["architecture"]) for target in value["targets"]]
     if len(set(platforms)) != len(platforms):
         raise ValueError("Image target platforms must be unique")
