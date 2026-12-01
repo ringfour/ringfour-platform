@@ -6,7 +6,6 @@ import {
   type OverviewData,
 } from "@/features/overview/overview-data";
 import { useApiToken } from "@/hooks/useApiToken";
-import type {} from "@/lib/apps";
 import { timelineListPath, useLocation } from "@/lib/location";
 import "@/styles/app-workflows.css";
 import "@/features/logbook/logbook.css";
@@ -23,7 +22,10 @@ export function AppTimelinePage({
   useEffect(() => {
     let live = true;
     setData(null);
-    loadOverview(organizationId, token, { attribution: true })
+    loadOverview(organizationId, token, {
+      attribution: true,
+      fullHistory: true,
+    })
       .then((value) => {
         if (live) {
           setData(value);
@@ -42,11 +44,26 @@ export function AppTimelinePage({
       live = false;
     };
   }, [organizationId, token]);
+  const robotFilter = location.searchParams.get("robot") ?? "";
+  const appFilter = location.searchParams.get("app_id") ?? "";
+  const stateFilter = location.searchParams.get("state") ?? "";
+  const robots =
+    data?.robots.filter((robot) => !robotFilter || robot.id === robotFilter) ??
+    [];
+  const runs =
+    data?.runs.filter(
+      (run) =>
+        (!robotFilter || run.robot.id === robotFilter) &&
+        (!appFilter || run.appId === appFilter) &&
+        (!stateFilter || run.state === stateFilter),
+    ) ?? [];
   return (
     <main className="logbook2-page">
       <PageHeading
         title="Timeline"
-        description="See when runs overlapped and in what order their events happened. Times use your local timezone."
+        description={
+          data ? <span id="console-timeline-summary" /> : "Loading timeline…"
+        }
         actions={
           <nav className="app-actions" aria-label="Logbook views">
             <a
@@ -74,19 +91,10 @@ export function AppTimelinePage({
       )}
       {data ? (
         <RunTimeline
-          robots={data.robots.filter(
-            (robot) =>
-              !location.searchParams.get("robot") ||
-              robot.id === location.searchParams.get("robot"),
-          )}
-          robotFilter={location.searchParams.get("robot") ?? undefined}
-          runs={data.runs.filter(
-            (run) =>
-              (!location.searchParams.get("app_id") ||
-                run.appId === location.searchParams.get("app_id")) &&
-              (!location.searchParams.get("state") ||
-                run.state === location.searchParams.get("state")),
-          )}
+          robots={robots}
+          robotFilter={robotFilter || undefined}
+          runs={runs}
+          memberNames={data.memberNames}
           workspace={organizationId}
           token={token}
         />

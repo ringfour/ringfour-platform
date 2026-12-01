@@ -64,6 +64,7 @@ type Issue = {
 export type OverviewData = {
   machines: Machine[];
   robots: Robot[];
+  memberNames: Record<string, string>;
   importedApps: { id: string; name: string }[];
   runs: Row[];
   recent: Row[];
@@ -92,12 +93,17 @@ async function optional<T>(read: Promise<T>) {
 export async function loadOverview(
   organizationId: string,
   token: Token,
-  { attribution = false }: { attribution?: boolean } = {},
+  {
+    attribution = false,
+    fullHistory = false,
+  }: { attribution?: boolean; fullHistory?: boolean } = {},
 ) {
   const organization = `/v1/organizations/${encodeURIComponent(organizationId)}`;
   const [robots, runs, imports, members, me] = await Promise.all([
     readPage<Robot>(token, `${organization}/robots`),
-    readLiveRuns(token, `${organization}/app-runs`),
+    fullHistory
+      ? readPage<AppRun>(token, `${organization}/app-runs`)
+      : readLiveRuns(token, `${organization}/app-runs`),
     readPage<AppImport>(token, `${organization}/app-imports`),
     attribution
       ? optional(readPage<Member>(token, `${organization}/members`))
@@ -271,6 +277,11 @@ export async function loadOverview(
   return {
     machines,
     robots,
+    memberNames: Object.fromEntries(
+      (members ?? []).flatMap((member) =>
+        member.name ? [[member.user_id, member.name]] : [],
+      ),
+    ),
     importedApps: imports.map((item) => ({
       id: item.app_id,
       name: apps.get(item.app_id)?.name ?? "App",

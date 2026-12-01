@@ -263,7 +263,26 @@ jobs:
           }
           trap cleanup EXIT
           tar -xzf dist/deployment.tar.gz -C "$smoke"
-          docker run -d --name "$project-daemon" -p 127.0.0.1::8081 \
+          # GHCR can return a pushed index before its platform manifests are readable.
+          # Pull the exact release digests before smoke testing or publishing them.
+          pull_release_image() {
+            local image="$1"
+            local attempt
+            for attempt in 1 2 3 4 5 6; do
+              if docker pull --platform linux/amd64 "$image"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 6 ]; then
+                echo "Release image is still unavailable: $image" >&2
+                return 1
+              fi
+              sleep "$((attempt * 5))"
+            done
+          }
+          pull_release_image "$IMAGE_PREFIX-api@$API_DIGEST"
+          pull_release_image "$IMAGE_PREFIX-studio@$STUDIO_DIGEST"
+          pull_release_image "$IMAGE_PREFIX-daemon@$DAEMON_DIGEST"
+          docker run --pull=never -d --name "$project-daemon" -p 127.0.0.1::8081 \
             -e RINGFOUR_APPS_ENABLED=false "$IMAGE_PREFIX-daemon@$DAEMON_DIGEST"
           daemon_address="$(docker port "$project-daemon" 8081/tcp)"
           curl -fsS --retry 20 --retry-delay 2 --retry-all-errors "http://$daemon_address/health/live"

@@ -8,7 +8,13 @@ import { resourcePath, useLocation } from "@/lib/location";
 import { runStateLabel } from "@/views/RunStatus";
 import "@/components/studio.css";
 import {
-  type TimelineRun as Clip,
+  type BoardEvent,
+  type BoardRun as Clip,
+  TimelineBoard,
+} from "./TimelineBoard";
+import { TimelineOverview } from "./TimelineOverview";
+import "./timeline-board.css";
+import {
   type TimelineRobot as Robot,
   RunTimelineView,
   timelineGroupKind,
@@ -22,10 +28,17 @@ type Marker = {
   type: string;
   occurred_at: string;
   received_at: string;
+  actor_user_id?: string | null;
   payload: Record<string, unknown> & { message?: string; evidence?: unknown[] };
 };
 const eventLabel = (event: Marker) => {
-  if (Array.isArray(event.payload?.evidence) && event.payload.evidence.length)
+  if (event.type === "app.run.failed") return "Run failed";
+  if (event.type === "app.run.interrupted") return "Run interrupted";
+  if (
+    (Array.isArray(event.payload?.evidence) && event.payload.evidence.length) ||
+    (event.type === "app.logbook.entry" &&
+      typeof event.payload?.path === "string")
+  )
     return "Evidence recorded";
   return eventTitle(event);
 };
@@ -44,7 +57,9 @@ function eventKind(event: Marker): keyof typeof eventKinds {
   if (eventTone(event) === "danger") return "failure";
   if (
     event.type.startsWith("app.artifact.") ||
-    (Array.isArray(event.payload?.evidence) && event.payload.evidence.length)
+    (Array.isArray(event.payload?.evidence) && event.payload.evidence.length) ||
+    (event.type === "app.logbook.entry" &&
+      typeof event.payload?.path === "string")
   )
     return "evidence";
   if (event.type.startsWith("human.interaction.")) return "interaction";
@@ -59,10 +74,12 @@ function eventKind(event: Marker): keyof typeof eventKinds {
 }
 
 const hour = 3600000;
+const liveLead = 180000;
 const clock = (time: number) =>
   new Date(time).toLocaleTimeString(undefined, {
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
   });
 export function RunTimeline({
   robots,
@@ -73,6 +90,7 @@ export function RunTimeline({
   robotFilter,
   focusedRun,
   recordedEvents,
+  memberNames = {},
 }: {
   robots: Robot[];
   runs: Clip[];
@@ -82,6 +100,7 @@ export function RunTimeline({
   robotFilter?: string;
   focusedRun?: Clip;
   recordedEvents?: AppLogbookEvent[];
+  memberNames?: Record<string, string>;
 }) {
   const query = useLocation().searchParams;
   const runStart = focusedRun ? Date.parse(focusedRun.created_at) : NaN;
@@ -99,11 +118,11 @@ export function RunTimeline({
   const hasActive = runs.some((run) =>
     ["running", "queued", "preparing", "accepted"].includes(run.state),
   );
-  const recordedEnd = hasActive
-    ? Date.now()
-    : latestRecorded
-      ? latestRecorded + 600000
-      : Date.now();
+  const currentTime = Date.now();
+  const recordedEnd =
+    hasActive || !latestRecorded || latestRecorded > currentTime - 12 * 60000
+      ? Math.max(currentTime, latestRecorded) + liveLead
+      : latestRecorded + liveLead;
   const initialEnd =
     focusedRun && Number.isFinite(runEnd)
       ? runEnd
@@ -125,8 +144,12 @@ export function RunTimeline({
             ).getTime(),
           )
         ? initialHours
-        : 6,
+        : preview
+          ? 6
+          : 0.25,
   );
+  const [overviewHours, setOverviewHours] = useState(6);
+  const [overviewEnd, setOverviewEnd] = useState(initialEnd);
   const [follow, setFollow] = useState(
     !query.get("until") && hasActive && !focusedRun,
   );
@@ -137,7 +160,11 @@ export function RunTimeline({
   const start = end - span;
   useEffect(() => {
     if (!follow) return;
-    const timer = window.setInterval(() => setEnd(Date.now()), 30000);
+    const timer = window.setInterval(() => {
+      const current = Date.now() + liveLead;
+      setEnd(current);
+      setOverviewEnd(current);
+    }, 30000);
     return () => window.clearInterval(timer);
   }, [follow]);
   const focusedRunId = focusedRun?.id;
@@ -194,7 +221,9 @@ export function RunTimeline({
     const element = timelineElement.current;
     if (!element || preview) return;
     const wheel = (event: WheelEvent) => {
-      const track = (event.target as Element).closest(".timeline-lanes");
+      const track = (event.target as Element).closest(
+        ".timeline-lanes, .timeline-board-lane",
+      );
       if (!track || !element.contains(track)) return;
       event.preventDefault();
       setFollow(false);
@@ -230,15 +259,61 @@ export function RunTimeline({
     location.searchParams.set("hours", String(hours));
     window.history.replaceState(window.history.state, "", location);
   }, [preview, follow, end, hours]);
-  const timelineEvents = (events ?? []).map((event) => ({
+  const scopedEvents = (events ?? []).filter(
+    (event) =>
+      !(query.get("app_id") || query.get("state")) ||
+      runs.some((run) => run.id === event.execution_id),
+  );
+  const timelineEvents: BoardEvent[] = scopedEvents.map((event) => ({
     event_id: event.event_id,
     robot_id: event.robot_id,
     run_id: event.execution_id,
     occurred_at: event.occurred_at,
+    received_at: event.received_at,
+    type: event.type,
+    interactionId:
+      typeof event.payload?.interaction_id === "string"
+        ? event.payload.interaction_id
+        : undefined,
+    selectedLabel:
+      typeof event.payload?.selected_label === "string"
+        ? event.payload.selected_label
+        : undefined,
+    prompt:
+      typeof event.payload?.prompt === "string"
+        ? event.payload.prompt
+        : undefined,
+    actorName: event.actor_user_id
+      ? memberNames[event.actor_user_id]
+      : undefined,
     message: event.payload?.message,
     label: eventLabel(event),
     kind: eventKind(event),
   }));
+  const boardEvents: BoardEvent[] = [...timelineEvents];
+  for (const run of runs) {
+    if (
+      !["failed", "interrupted"].includes(run.state) ||
+      boardEvents.some(
+        (event) => event.run_id === run.id && event.kind === "failure",
+      )
+    )
+      continue;
+    const occurred = run.updated_at ?? run.created_at;
+    boardEvents.push({
+      event_id: `run-status:${run.id}`,
+      robot_id: run.robot.id,
+      run_id: run.id,
+      occurred_at: occurred,
+      received_at: occurred,
+      type: "run.status",
+      label: runStateLabel(run.state),
+      kind: "failure",
+      message:
+        run.error?.message ?? `Run ${runStateLabel(run.state).toLowerCase()}`,
+      derived: true,
+    });
+  }
   const chosenRun = runs.find((run) => run.id === selection);
   const chosenEvent = events?.find((event) => event.event_id === selection);
   function inspect(id: string) {
@@ -249,6 +324,10 @@ export function RunTimeline({
   function move(to: number) {
     setFollow(false);
     setEnd(to);
+    const overviewSpan = Math.max(overviewHours, hours) * hour;
+    if (to > overviewEnd) setOverviewEnd(to);
+    else if (to - span < overviewEnd - overviewSpan)
+      setOverviewEnd(to - span + overviewSpan);
     select("");
   }
   function zoom(factor: number) {
@@ -257,6 +336,21 @@ export function RunTimeline({
     setHours(next);
   }
   const now = Date.now();
+  const visibleRuns = runs.filter((run) => {
+    const left = Date.parse(run.created_at);
+    const right = ["running", "queued", "preparing", "accepted"].includes(
+      run.state,
+    )
+      ? now
+      : Date.parse(run.updated_at ?? run.created_at);
+    return left <= end && right >= start;
+  });
+  const overviewSpan = Math.max(overviewHours, hours) * hour;
+  const overviewStart = overviewEnd - overviewSpan;
+  const summaryHost =
+    typeof document !== "undefined"
+      ? document.getElementById("console-timeline-summary")
+      : null;
   const toolbarHost =
     typeof document !== "undefined"
       ? document.getElementById("console-timeline-toolbar")
@@ -267,13 +361,13 @@ export function RunTimeline({
         <label>
           Window{" "}
           <select
-            value={hours}
+            value={overviewHours}
             onChange={(e) => {
-              setHours(Number(e.target.value));
+              setOverviewHours(Number(e.target.value));
               setFollow(false);
             }}
           >
-            {[...new Set([1, 6, 24, 72, hours])]
+            {[1, 6, 24, 72]
               .sort((a, b) => a - b)
               .map((h) => (
                 <option key={h} value={h}>
@@ -289,6 +383,7 @@ export function RunTimeline({
             midnight.setHours(0, 0, 0, 0);
             const current = Date.now();
             setHours(Math.max(1 / 60, (current - midnight.getTime()) / hour));
+            setOverviewEnd(current);
             move(current);
           }}
         >
@@ -317,7 +412,8 @@ export function RunTimeline({
         <button
           type="button"
           onClick={() => {
-            setEnd(Date.now());
+            setEnd(Date.now() + liveLead);
+            setOverviewEnd(Date.now() + liveLead);
             setFollow(true);
           }}
         >
@@ -329,7 +425,10 @@ export function RunTimeline({
             checked={follow}
             onChange={(e) => {
               setFollow(e.target.checked);
-              if (e.target.checked) setEnd(Date.now());
+              if (e.target.checked) {
+                setEnd(Date.now() + liveLead);
+                setOverviewEnd(Date.now() + liveLead);
+              }
             }}
           />{" "}
           Live follow
@@ -371,6 +470,24 @@ export function RunTimeline({
       className="studio-timeline"
       aria-label="Robot timeline"
     >
+      {!preview && (
+        <TimelineOverview
+          start={overviewStart}
+          end={overviewEnd}
+          viewportStart={start}
+          viewportEnd={end}
+          runs={runs}
+          events={boardEvents}
+          clock={clock}
+          onMove={move}
+        />
+      )}
+      {!preview &&
+        summaryHost &&
+        createPortal(
+          `${robots.length} ${robots.length === 1 ? "robot" : "robots"} · ${visibleRuns.length} ${visibleRuns.length === 1 ? "run" : "runs"} · ${visibleRuns.filter((run) => run.state === "failed").length} failed`,
+          summaryHost,
+        )}
       <header>
         <h2>
           {focusedRun
@@ -414,112 +531,154 @@ export function RunTimeline({
           Drag a track to pan · Scroll to pan · Ctrl or ⌘ + scroll to zoom
         </p>
       )}
-      <RunTimelineView
-        robots={tracks}
-        runs={runs}
-        events={timelineEvents}
-        start={start}
-        end={end}
-        now={now}
-        clock={clock}
-        stateLabel={runStateLabel}
-        robotHref={(robot) => resourcePath("robots", robot.id, workspace)}
-        runHref={(run) => resourcePath("runs", run.id, workspace)}
-        selectedEventId={selection}
-        onSelectMarker={(_, id) => inspect(id)}
-        lanePointerHandlers={{
-          onPointerDown: (event) => {
-            if (preview || event.target !== event.currentTarget) return;
-            drag.current = {
-              x: event.clientX,
-              end,
-              width: event.currentTarget.clientWidth,
-            };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          },
-          onPointerMove: (event) => {
-            if (!drag.current) return;
-            setFollow(false);
-            setEnd(
-              drag.current.end -
-                ((event.clientX - drag.current.x) * span) /
-                  Math.max(1, drag.current.width),
-            );
-          },
-          onPointerUp: (event) => {
-            drag.current = null;
-            if (event.currentTarget.hasPointerCapture?.(event.pointerId))
-              event.currentTarget.releasePointerCapture(event.pointerId);
-          },
-        }}
-        renderTrackDetails={(robot, groups) => (
-          <>
-            {Array.from(
-              groups,
-              ([key, { items: markers }]) =>
-                selection === "group:" + robot.id + ":" + key && (
-                  <div
-                    className="timeline-event-card"
-                    data-kind={timelineGroupKind(markers)}
-                    key={key}
-                  >
-                    <strong>
-                      {markers.length} events near{" "}
-                      {clock(Date.parse(markers[0].occurred_at))}
-                    </strong>
-                    <div className="timeline-event-list">
-                      {markers.map((e) => (
-                        <button
-                          type="button"
-                          key={e.event_id}
-                          data-kind={e.kind}
-                          onClick={() => inspect(e.event_id)}
-                        >
-                          {clock(Date.parse(e.occurred_at))} · {e.label}
-                        </button>
-                      ))}
+      {preview ? (
+        <RunTimelineView
+          robots={tracks}
+          runs={runs}
+          events={timelineEvents}
+          start={start}
+          end={end}
+          now={now}
+          clock={clock}
+          stateLabel={runStateLabel}
+          robotHref={(robot) => resourcePath("robots", robot.id, workspace)}
+          runHref={(run) => resourcePath("runs", run.id, workspace)}
+          selectedEventId={selection}
+          onSelectMarker={(_, id) => inspect(id)}
+          lanePointerHandlers={{
+            onPointerDown: (event) => {
+              if (preview || event.target !== event.currentTarget) return;
+              drag.current = {
+                x: event.clientX,
+                end,
+                width: event.currentTarget.clientWidth,
+              };
+              event.currentTarget.setPointerCapture(event.pointerId);
+            },
+            onPointerMove: (event) => {
+              if (!drag.current) return;
+              setFollow(false);
+              setEnd(
+                drag.current.end -
+                  ((event.clientX - drag.current.x) * span) /
+                    Math.max(1, drag.current.width),
+              );
+            },
+            onPointerUp: (event) => {
+              drag.current = null;
+              if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+                event.currentTarget.releasePointerCapture(event.pointerId);
+            },
+          }}
+          renderTrackDetails={(robot, groups) => (
+            <>
+              {Array.from(
+                groups,
+                ([key, { items: markers }]) =>
+                  selection === "group:" + robot.id + ":" + key && (
+                    <div
+                      className="timeline-event-card"
+                      data-kind={timelineGroupKind(markers)}
+                      key={key}
+                    >
+                      <strong>
+                        {markers.length} events near{" "}
+                        {clock(Date.parse(markers[0].occurred_at))}
+                      </strong>
+                      <div className="timeline-event-list">
+                        {markers.map((e) => (
+                          <button
+                            type="button"
+                            key={e.event_id}
+                            data-kind={e.kind}
+                            onClick={() => inspect(e.event_id)}
+                          >
+                            {clock(Date.parse(e.occurred_at))} · {e.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ),
-            )}
-            {chosenEvent?.robot_id === robot.id && (
-              <section
-                className="timeline-event-card"
-                data-kind={eventKind(chosenEvent)}
-                aria-label="Selected timeline event"
-              >
-                <button
-                  className="timeline-event-close"
-                  type="button"
-                  onClick={() => select("")}
-                  aria-label="Close event card"
+                  ),
+              )}
+              {chosenEvent?.robot_id === robot.id && (
+                <section
+                  className="timeline-event-card"
+                  data-kind={eventKind(chosenEvent)}
+                  aria-label="Selected timeline event"
                 >
-                  ×
-                </button>
-                <small>{eventLabel(chosenEvent)}</small>
-                <h3>{chosenEvent.payload?.message ?? chosenEvent.type}</h3>
-                <p>
-                  Occurred <StudioTime value={chosenEvent.occurred_at} />
-                </p>
-                <p>
-                  Received <StudioTime value={chosenEvent.received_at} />
-                </p>
-                {chosenEvent.execution_id && (
-                  <a
-                    href={resourcePath(
-                      "runs",
-                      chosenEvent.execution_id,
-                      workspace,
-                    )}
+                  <button
+                    className="timeline-event-close"
+                    type="button"
+                    onClick={() => select("")}
+                    aria-label="Close event card"
                   >
-                    View run →
-                  </a>
-                )}
-              </section>
-            )}
-          </>
-        )}
-      />
+                    ×
+                  </button>
+                  <small>{eventLabel(chosenEvent)}</small>
+                  <h3>{chosenEvent.payload?.message ?? chosenEvent.type}</h3>
+                  <p>
+                    Occurred <StudioTime value={chosenEvent.occurred_at} />
+                  </p>
+                  <p>
+                    Received <StudioTime value={chosenEvent.received_at} />
+                  </p>
+                  {chosenEvent.execution_id && (
+                    <a
+                      href={resourcePath(
+                        "runs",
+                        chosenEvent.execution_id,
+                        workspace,
+                      )}
+                    >
+                      View run →
+                    </a>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+        />
+      ) : (
+        <TimelineBoard
+          robots={tracks}
+          runs={runs}
+          events={boardEvents}
+          start={start}
+          end={end}
+          now={now}
+          clock={clock}
+          stateLabel={runStateLabel}
+          robotHref={(robot) => resourcePath("robots", robot.id, workspace)}
+          runHref={(run) => resourcePath("runs", run.id, workspace)}
+          runHrefById={(id) => resourcePath("runs", id, workspace)}
+          selection={selection}
+          onSelect={inspect}
+          lanePointerHandlers={{
+            onPointerDown: (event) => {
+              if ((event.target as Element).closest("a, button, input")) return;
+              drag.current = {
+                x: event.clientX,
+                end,
+                width: event.currentTarget.clientWidth,
+              };
+              event.currentTarget.setPointerCapture(event.pointerId);
+            },
+            onPointerMove: (event) => {
+              if (!drag.current) return;
+              move(
+                drag.current.end -
+                  ((event.clientX - drag.current.x) * span) /
+                    Math.max(1, drag.current.width),
+              );
+            },
+            onPointerUp: (event) => {
+              drag.current = null;
+              if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+                event.currentTarget.releasePointerCapture(event.pointerId);
+            },
+          }}
+        />
+      )}
       {!preview && pages > 1 && (
         <div className="timeline-tools">
           <button

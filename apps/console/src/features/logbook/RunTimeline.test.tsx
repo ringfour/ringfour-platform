@@ -30,7 +30,7 @@ test("keeps simultaneous executions selectable and exposes the recorded event ti
         items: [
           {
             event_id: "evidence",
-            execution_id: "first",
+            run_id: "first",
             robot_id: "r",
             type: "mission.logbook.entry",
             payload: {
@@ -42,12 +42,26 @@ test("keeps simultaneous executions selectable and exposes the recorded event ti
           },
           {
             event_id: "event",
-            execution_id: "first",
+            run_id: "first",
             robot_id: "r",
             type: "human.interaction.requested",
-            payload: { message: "Inspect weld?" },
+            payload: { message: "Inspect weld?", interaction_id: "review" },
             occurred_at: "2026-11-21T10:14:30Z",
             received_at: "2026-11-21T10:18:40Z",
+          },
+          {
+            event_id: "answer",
+            run_id: "first",
+            robot_id: "r",
+            actor_user_id: "operator",
+            type: "human.interaction.answered",
+            payload: {
+              message: "Human interaction answered",
+              interaction_id: "review",
+              selected_label: "Continue inspection",
+            },
+            occurred_at: "2026-11-21T10:30:00Z",
+            received_at: "2026-11-21T10:30:10Z",
           },
         ],
         next_cursor: null,
@@ -57,6 +71,7 @@ test("keeps simultaneous executions selectable and exposes the recorded event ti
   render(
     <RunTimeline
       workspace="org"
+      memberNames={{ operator: "Cristian" }}
       robots={[robot]}
       token={async () => "test"}
       runs={[
@@ -81,7 +96,10 @@ test("keeps simultaneous executions selectable and exposes the recorded event ti
     name: /Diagnostics v3 · Completed/,
   });
   expect(first.style.top).not.toEqual(other.style.top);
-  expect(first.style.top).not.toEqual(differentMission.style.top);
+  expect(first.style.top).toEqual(differentMission.style.top);
+  expect(
+    screen.getByRole("region", { name: "Timeline overview" }),
+  ).toBeTruthy();
   fireEvent.focus(first);
   expect((await screen.findByRole("tooltip")).textContent).toContain(
     "Inspection v3",
@@ -91,6 +109,11 @@ test("keeps simultaneous executions selectable and exposes the recorded event ti
   const decision = await screen.findByRole("button", {
     name: "Decision requested: Inspect weld?",
   });
+  expect(screen.getAllByText("Decisions").length).toBeGreaterThan(1);
+  expect(screen.getAllByText("Evidence").length).toBeGreaterThan(1);
+  expect(screen.getAllByText("Failures").length).toBeGreaterThan(1);
+  expect(screen.getByTitle("Awaiting a decision")).toBeTruthy();
+  expect(screen.getByText("Continue inspection · Cristian")).toBeTruthy();
   expect(decision.dataset.kind).toBe("interaction");
   await userEvent.click(decision);
   expect(
@@ -117,4 +140,12 @@ test("keeps simultaneous executions selectable and exposes the recorded event ti
   expect(
     screen.getByRole("heading", { name: "Inspection photo captured" }),
   ).toBeTruthy();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Collapse Assembly robot events" }),
+  );
+  expect(screen.getAllByText("Decisions")).toHaveLength(1);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Expand Assembly robot events" }),
+  );
+  expect(screen.getAllByText("Decisions")).toHaveLength(2);
 });
