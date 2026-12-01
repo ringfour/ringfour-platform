@@ -36,3 +36,5 @@ ringfour-cli app stop <INSTALLATION_ID> --run <RUN_ID>
 ```
 
 Stop names the exact run so an old request cannot stop a later one. To change a release's startup configuration, use `app configure` or `app update` with a complete JSON object. See [commands](./commands.md) for those forms and [build and publish](./build-and-publish.md) for the path to a new release.
+
+If a start remains accepted but the robot is offline, use `app stop` with that installation and run ID to request cancellation. The request remains pending until the Daemon can confirm the run's terminal state. If the start is already being processed, the App may run briefly before it stops. An operator may need to update the Daemon if it cannot process the start command.

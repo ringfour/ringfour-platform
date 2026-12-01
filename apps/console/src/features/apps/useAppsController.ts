@@ -49,6 +49,7 @@ export function useAppsController({
   const [startupDirty, setStartupDirty] = useState(false);
   const [liveDirty, setLiveDirty] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [pendingCancellation, setPendingCancellation] = useState(false);
   const location = useLocation();
   const operation = location.searchParams.get("operation") ?? "";
   const setOperation = (id: string) => {
@@ -63,6 +64,7 @@ export function useAppsController({
   const [refresh, setRefresh] = useState(0);
   const refreshAfterOperation = useCallback(() => {
     setChanging(false);
+    setPendingCancellation(false);
     setRefresh((value) => value + 1);
   }, []);
   const loadedOrganization = useRef("");
@@ -217,6 +219,8 @@ export function useAppsController({
       );
       if (kind === "stop" && !run)
         throw new Error("There is no active run to stop.");
+      if (kind === "stop" && run?.state === "accepted")
+        setPendingCancellation(true);
       const accepted = await mutateApp<{ operation_id: string }>(
         token,
         `/v1/app-installations/${installation.id}/${kind}`,
@@ -231,6 +235,7 @@ export function useAppsController({
       setOperation(accepted.operation_id);
       setRefresh((value) => value + 1);
     } catch (cause) {
+      setPendingCancellation(false);
       setError(message(cause));
     }
   }
@@ -302,9 +307,7 @@ export function useAppsController({
     ? focusedInstallations.find((item) => item.id === selectedInstallationId)
     : robotFilter
       ? currentInstallations.find((item) => item.robot_id === robotFilter)
-      : currentInstallations.length === 1
-        ? currentInstallations[0]
-        : undefined;
+      : undefined;
   const focusedRobot = robots.find(
     (robot) => robot.id === (selectedInstallation?.robot_id ?? robotFilter),
   );
@@ -354,6 +357,7 @@ export function useAppsController({
     actions: {
       refresh: refreshAfterOperation,
       run: update,
+      pendingCancellation,
       setChanging,
       markLiveDirty: setLiveDirty,
     },

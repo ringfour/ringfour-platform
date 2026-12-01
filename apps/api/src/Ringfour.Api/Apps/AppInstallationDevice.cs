@@ -215,8 +215,26 @@ public sealed class AppInstallationWorker(IServiceScopeFactory scopes, DeviceCon
             await db.Robots.FromSqlInterpolated($"SELECT * FROM robots WHERE id = {robot} FOR UPDATE").AsNoTracking().SingleAsync(ct);
             var o = await db.AppOperations.SingleAsync(x => x.Id == id, ct);
             if (!AppInstallationEndpoints.Pending.Contains(o.State) || o.Command is null) return;
+            if (o.Kind == "stop" && o.RunId is not null)
+            {
+                var run = await db.AppRuns.SingleAsync(x => x.Id == o.RunId, ct);
+                if (!AppRunEndpoints.Active.Contains(run.State))
+                {
+                    o.State = "succeeded"; o.Phase = "stopped"; o.CompletedAt = DateTimeOffset.UtcNow;
+                    o.ObservedAt = run.ObservedAt; o.ReceivedAt = run.ReceivedAt;
+                    await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return;
+                }
+            }
             if (o.DeadlineAt <= DateTimeOffset.UtcNow && o.DispatchedAt is null)
             {
+                if (o.Kind == "stop" && o.RunId is Guid stopRunId &&
+                    await db.AppRuns.AnyAsync(x => x.Id == stopRunId && x.State == "accepted", ct))
+                {
+                    // A cancellation must still reach a robot that reconnects after
+                    // the original dispatch window. Renew only before first dispatch.
+                    o.DeadlineAt = DateTimeOffset.UtcNow.AddDays(30);
+                    await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return;
+                }
                 o.State = "failed"; o.Phase = "failed"; o.CompletedAt = DateTimeOffset.UtcNow;
                 o.Failure = new JsonObject { ["code"] = "deadline_exceeded", ["message"] = "Operation expired before dispatch.", ["details"] = new JsonObject { ["retryable"] = true } }.ToJsonString();
                 var installation = await db.AppInstallations.SingleAsync(x => x.Id == o.InstallationId, ct);
@@ -230,15 +248,13 @@ public sealed class AppInstallationWorker(IServiceScopeFactory scopes, DeviceCon
                 // No device observation is invented for an undispatched failure.
                 await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return;
             }
-            if (o.Kind == "stop" && o.RunId is not null)
+            if (o.Kind == "start" && o.RunId is Guid startRunId &&
+                await db.AppOperations.AnyAsync(x => x.Kind == "stop" && x.RunId == startRunId && x.State == "queued", ct))
             {
-                var run = await db.AppRuns.SingleAsync(x => x.Id == o.RunId, ct);
-                if (!AppRunEndpoints.Active.Contains(run.State))
-                {
-                    o.State = "succeeded"; o.Phase = "stopped"; o.CompletedAt = DateTimeOffset.UtcNow;
-                    o.ObservedAt = run.ObservedAt; o.ReceivedAt = run.ReceivedAt;
-                    await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return;
-                }
+                // Record the exact-run cancellation on the Daemon before replaying
+                // a start that was sent but never acknowledged. The Daemon then
+                // checks the durable stop intent before launching the App.
+                return;
             }
             var session = manager.Get(robot);
             if (session is null || session.Socket.State != System.Net.WebSockets.WebSocketState.Open ||

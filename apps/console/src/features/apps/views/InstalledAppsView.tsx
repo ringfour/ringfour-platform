@@ -2,11 +2,11 @@
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { PageHeading } from "@/components/PageHeading";
 import { AppArtwork } from "@/features/apps/views/AppArtwork";
+import { AppInstallationLinks } from "@/features/apps/views/AppInstallationLinks";
 import { AppVariant } from "@/features/apps/views/AppVariant";
 import type { App, AppRun, Installation, Revision, Robot } from "@/lib/apps";
 import { appPath, replaceQuery, setQuery, studioPath } from "@/lib/location";
 import { CollectionPage } from "@/views/CollectionPage";
-import { RunStatus } from "@/views/RunStatus";
 import { Publisher } from "./Publisher";
 import { hasCameraPreview, StoreHeaderImage } from "./StoreHeaderImage";
 export function InstalledAppsView({
@@ -34,42 +34,38 @@ export function InstalledAppsView({
   error: string;
   onRetry: () => void;
 }) {
-  const current = installations.filter(
-    (item) =>
-      item.installed &&
-      !item.removed_at &&
-      (!robotFilter || item.robot_id === robotFilter),
-  );
-  const installedAppIds = new Set(
-    installations
-      .filter(
-        (item) =>
-          item.installed &&
-          !item.removed_at &&
-          (!robotFilter || item.robot_id === robotFilter),
-      )
-      .map((item) => item.app_id),
-  );
   const search = query.trim().toLowerCase();
-  const uninstalled = Object.values(apps).filter(
-    (app) =>
-      !installedAppIds.has(app.id) &&
-      `${app.name} ${app.app_key} ${app.description}`
-        .toLowerCase()
-        .includes(search),
-  );
-  const visible = current.flatMap((installation) => {
-    const app = apps[installation.app_id];
-    const robot = robots.find((item) => item.id === installation.robot_id);
-    const revision = revisionChoices[installation.app_id]?.find(
-      (item) => item.id === installation.installed?.revision_id,
+  const visible = Object.values(apps).flatMap((app) => {
+    const appInstallations = installations.filter(
+      (item) =>
+        item.app_id === app.id &&
+        !item.removed_at &&
+        (!robotFilter || item.robot_id === robotFilter),
     );
-    const description = revision?.manifest.display.description;
-    return app &&
-      `${app.name} ${description ?? ""} ${robot?.name ?? ""}`
+    const appMatches = `${app.name} ${app.app_key} ${app.description}`
+      .toLowerCase()
+      .includes(search);
+    const matchingInstallations = appInstallations.filter((item) => {
+      const robot = robots.find((entry) => entry.id === item.robot_id);
+      const revision = revisionChoices[app.id]?.find(
+        (entry) =>
+          entry.id ===
+          (item.installed?.revision_id ?? item.candidate?.revision_id),
+      );
+      return `${robot?.name ?? ""} ${revision?.manifest.release ?? ""} ${revision?.manifest.display.description ?? ""}`
         .toLowerCase()
-        .includes(search)
-      ? [{ installation, app, robot, description }]
+        .includes(search);
+    });
+    return appMatches || matchingInstallations.length
+      ? [
+          {
+            app,
+            totalInstallations: appInstallations.length,
+            installations: appMatches
+              ? appInstallations
+              : matchingInstallations,
+          },
+        ]
       : [];
   });
   return (
@@ -132,7 +128,7 @@ export function InstalledAppsView({
       )}
       {loading ? (
         <p role="status">Loading Apps…</p>
-      ) : !(visible.length || uninstalled.length) ? (
+      ) : !visible.length ? (
         <div className="studio-surface p-8 text-center">
           <h2 className="font-display text-lg font-semibold text-foreground">
             {error
@@ -167,89 +163,73 @@ export function InstalledAppsView({
         </div>
       ) : (
         <div className="store-card-grid">
-          {uninstalled.map((app) => (
-            <a
-              key={app.id}
-              href={
-                appPath(app.id, workspace) +
-                (robotFilter ? `&robot=${encodeURIComponent(robotFilter)}` : "")
-              }
-              className="store-listing-card"
-            >
-              <div className="store-card-media">
-                <StoreHeaderImage app={app} />
-              </div>
-              <div className="store-card-body">
-                <div className="store-card-identity">
-                  <AppArtwork app={app} className="h-12 w-12" />
-                  <div>
-                    <h2 className="store-card-title">{app.name}</h2>
-                    <Publisher app={app} workspace={workspace} />
-                  </div>
-                </div>
-                <p className="store-card-description">{app.description}</p>
-                <div className="store-card-footer">
-                  <span>
-                    {robotFilter
-                      ? "Not installed on this robot"
-                      : "Not installed"}
-                  </span>
-                  <span className="store-card-link">
-                    Open App <ArrowRight size={16} aria-hidden="true" />
-                  </span>
-                </div>
-              </div>
-            </a>
-          ))}
-          {visible.map(({ installation, app, robot, description }) => {
-            const active = runs.find(
-              (run) =>
-                run.installation_id === installation.id &&
-                ["accepted", "running"].includes(run.state),
-            );
-            return (
-              <a
-                key={installation.id}
-                href={appPath(app.id, workspace, installation.id)}
-                className="store-listing-card"
+          {visible.map(
+            ({ app, installations: appInstallations, totalInstallations }) => (
+              <article
+                key={app.id}
+                className="store-listing-card apps-drawer-card"
               >
-                <div className="store-card-media">
-                  <StoreHeaderImage app={app} />
-                  {hasCameraPreview(app) && (
-                    <span className="store-sample-caption">
-                      Sample capture · Base101 simulator
-                    </span>
-                  )}
-                </div>
-                <div className="store-card-body">
-                  <div className="store-card-identity">
-                    <AppArtwork app={app} className="h-12 w-12" />
-                    <div>
-                      <h2 className="store-card-title">{app.name}</h2>
-                      <Publisher app={app} workspace={workspace} />
+                <a
+                  href={
+                    appPath(app.id, workspace) +
+                    (robotFilter && !totalInstallations
+                      ? `&robot=${encodeURIComponent(robotFilter)}`
+                      : "")
+                  }
+                  className="store-card-main"
+                >
+                  <div className="store-card-media">
+                    <StoreHeaderImage app={app} />
+                    {hasCameraPreview(app) && (
+                      <span className="store-sample-caption">
+                        Sample capture · Base101 simulator
+                      </span>
+                    )}
+                  </div>
+                  <div className="store-card-body">
+                    <div className="store-card-identity">
+                      <AppArtwork app={app} className="h-12 w-12" />
+                      <div>
+                        <h2 className="store-card-title">{app.name}</h2>
+                        <Publisher app={app} workspace={workspace} />
+                      </div>
+                    </div>
+                    {app.description && (
+                      <p className="store-card-description">
+                        {app.description}
+                      </p>
+                    )}
+                    <AppVariant app={app} peers={Object.values(apps)} />
+                    <div className="store-card-footer">
+                      <span>
+                        {totalInstallations
+                          ? `${totalInstallations} robot installation${totalInstallations === 1 ? "" : "s"}`
+                          : robotFilter
+                            ? "Not installed on this robot"
+                            : "Not installed"}
+                      </span>
+                      <span className="store-card-link">
+                        Open App <ArrowRight size={16} aria-hidden="true" />
+                      </span>
                     </div>
                   </div>
-                  {description && (
-                    <p className="store-card-description">{description}</p>
-                  )}
-                  <AppVariant app={app} peers={Object.values(apps)} />
-                  <p className="store-card-caption">
-                    Installed on {robot?.name ?? "robot"}
-                  </p>
-                  <div className="store-card-footer">
-                    {active ? (
-                      <RunStatus state={active.state} />
-                    ) : (
-                      <span>Idle</span>
-                    )}
-                    <span className="store-card-link">
-                      Open App <ArrowRight size={16} aria-hidden="true" />
-                    </span>
+                </a>
+                {appInstallations.length > 0 && (
+                  <div className="app-drawer-installations">
+                    <h3>Robot installations</h3>
+                    <AppInstallationLinks
+                      appId={app.id}
+                      workspace={workspace}
+                      installations={appInstallations}
+                      robots={robots}
+                      revisions={revisionChoices[app.id] ?? []}
+                      runs={runs}
+                    />
                   </div>
-                </div>
-              </a>
-            );
-          })}
+                )}
+              </article>
+            ),
+          )}
         </div>
       )}
     </CollectionPage>

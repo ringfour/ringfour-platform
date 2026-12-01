@@ -130,6 +130,10 @@ public static class AppRunEndpoints
             {
                 var runId = Guid.Parse(body["expected_run_id"]!.GetValue<string>());
                 run = await db.AppRuns.SingleOrDefaultAsync(x => x.Id == runId && x.InstallationId == id, ct) ?? throw ApiException.NotFound("Run is not accessible.");
+                // Exact-run cancellation can wait through a disconnected robot
+                // or an operator-led Daemon update without becoming an unsafe
+                // stop request for a later run.
+                if (run.State == "accepted") operation.DeadlineAt = now.AddDays(30);
                 operation.Command = new JsonObject { ["app_protocol_version"] = 1, ["deployment_namespace"] = inventory.DeploymentNamespace.ToString(), ["installation_id"] = id.ToString(), ["expected_run_id"] = run.Id.ToString() }.ToJsonString();
                 if (!Active.Contains(run.State)) { operation.State = "succeeded"; operation.Phase = "stopped"; operation.CompletedAt = now; }
                 db.AppOperations.Add(operation);

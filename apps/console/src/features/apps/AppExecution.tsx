@@ -39,6 +39,7 @@ export function AppExecution({
   canInstall,
   releaseId,
   pendingOperation = false,
+  pendingCancellation = false,
   onAction,
 }: {
   app: App;
@@ -53,6 +54,7 @@ export function AppExecution({
   canInstall: boolean;
   releaseId?: string;
   pendingOperation?: boolean;
+  pendingCancellation?: boolean;
   onAction: (kind: "update" | "start" | "stop") => void;
 }) {
   const [status, setStatus] = useState<RobotAppStatus | null>(null);
@@ -143,8 +145,9 @@ export function AppExecution({
   const canStop = Boolean(
     currentRun &&
       canOperate &&
-      !pendingOperation &&
-      status?.connectivity === "online",
+      (currentRun.state === "accepted"
+        ? !pendingCancellation
+        : !pendingOperation && status?.connectivity === "online"),
   );
 
   const latest = installation
@@ -209,7 +212,12 @@ export function AppExecution({
               </a>
             </p>
           )}
-          {pendingOperation && (
+          {pendingCancellation && currentRun?.state === "accepted" && (
+            <p role="status" className="mt-2 text-sm text-signal-text">
+              Cancellation queued. Waiting for the Daemon to confirm the result.
+            </p>
+          )}
+          {pendingOperation && !pendingCancellation && (
             <p role="status" className="mt-2 text-sm text-signal-text">
               Waiting for the robot to confirm the current operation
             </p>
@@ -243,7 +251,9 @@ export function AppExecution({
               onClick={() => onAction("stop")}
             >
               <Square className="h-4 w-4" />
-              Stop on {robot?.name ?? "robot"}
+              {currentRun.state === "accepted"
+                ? "Cancel start"
+                : `Stop on ${robot?.name ?? "robot"}`}
             </button>
           ) : (
             <button
@@ -298,7 +308,9 @@ export function AppExecution({
           ) : status?.connectivity !== "online" ? (
             <p>
               {currentRun
-                ? "Stop is available when the robot reconnects."
+                ? currentRun.state === "accepted"
+                  ? "You can request cancellation while the robot is offline. The Daemon will confirm the result when it can process the request."
+                  : "Stop is available when the robot reconnects."
                 : "Start is available when the robot is online."}
             </p>
           ) : !currentRun && compatibility.status !== "compatible" ? (

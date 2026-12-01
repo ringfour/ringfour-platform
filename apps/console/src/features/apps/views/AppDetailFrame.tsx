@@ -42,13 +42,22 @@ export function AppDetailFrame({
       heading={
         <PageHeading
           className="studio-resource-header"
-          title={app.name}
+          title={
+            selected ? `${app.name} on ${robot?.name ?? "robot"}` : app.name
+          }
           titleId="app-overview-title"
-          description={revision?.manifest.display.description}
+          description={
+            selected
+              ? (revision?.manifest.display.description ?? app.description)
+              : app.description
+          }
           metadata={
             <>
+              {selected ? "Robot installation · " : "App · "}
               <Publisher app={app} workspace={workspace} />
-              {revision ? ` · Release ${revision.manifest.release}` : ""}
+              {selected && revision
+                ? ` · ${selected.installed ? "Installed" : "Pending"} release ${revision.manifest.release}`
+                : ""}
             </>
           }
           actions={
@@ -57,7 +66,7 @@ export function AppDetailFrame({
                 htmlFor="app-robot-select"
                 className="text-xs font-medium text-muted-foreground"
               >
-                Robot
+                Robot installation
               </label>
               <div className="relative">
                 <select
@@ -72,7 +81,9 @@ export function AppDetailFrame({
                         target.startsWith("robot:")
                           ? undefined
                           : target || undefined,
-                        section,
+                        target && !target.startsWith("robot:")
+                          ? section
+                          : "overview",
                       ),
                       window.location.origin,
                     );
@@ -134,7 +145,10 @@ export function AppDetailFrame({
       }
     >
       <StudioTabs label="App sections">
-        {["overview", "settings", "files", "activity"].map((tab) => (
+        {(selected
+          ? ["overview", "settings", "files", "activity"]
+          : ["overview", "files", "activity"]
+        ).map((tab) => (
           <a
             key={tab}
             href={

@@ -39,9 +39,11 @@ export function useRobotDetails({
   const [apps, setApps] = useState<Record<string, App>>({});
   const [revisions, setRevisions] = useState<Record<string, Revision>>({});
   const [operationId, setOperationId] = useState("");
+  const [pendingRunAction, setPendingRunAction] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const refreshAfterOperation = useCallback(() => {
+    setPendingRunAction(false);
     setRefresh((value) => value + 1);
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh explicitly requests a new snapshot
@@ -126,6 +128,7 @@ export function useRobotDetails({
   }, [robotId, organizationId, token, refresh]);
   async function action(installation: Installation, kind: "start" | "stop") {
     try {
+      setPendingRunAction(true);
       setError("");
       const activeRun = runs.find(
         (run) =>
@@ -152,6 +155,7 @@ export function useRobotDetails({
       setOperationId(result.operation_id);
       setRefresh((value) => value + 1);
     } catch (cause) {
+      setPendingRunAction(false);
       setError(describe(cause));
     }
   }
@@ -173,6 +177,7 @@ export function useRobotDetails({
     apps,
     revisions,
     operationId,
+    pendingRunAction,
     error,
     inventory,
     canRun,

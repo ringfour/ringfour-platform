@@ -8,6 +8,7 @@ export function RunHistoryRow({
   title,
   detail,
   state,
+  emptyStateLabel = "Installation activity",
   time,
   href,
   linkLabel = "Open run",
@@ -19,6 +20,7 @@ export function RunHistoryRow({
   title: ReactNode;
   detail?: ReactNode;
   state?: string;
+  emptyStateLabel?: string;
   time: string;
   href?: string;
   linkLabel?: string;
@@ -44,7 +46,7 @@ export function RunHistoryRow({
           {state ? (
             <RunStatus state={state} />
           ) : (
-            <span className="text-muted-foreground">Installation activity</span>
+            <span className="text-muted-foreground">{emptyStateLabel}</span>
           )}
         </div>
         <div className="studio-row-time">

@@ -20,6 +20,9 @@ function descriptionFor(event: AppLogbookEvent) {
   return "Recorded in the workspace App Logbook.";
 }
 
+const groupKey = (event: AppLogbookEvent) =>
+  event.run_id ?? `installation:${event.installation_id ?? "app"}`;
+
 export function AppActivity({
   appId,
   organizationId,
@@ -32,7 +35,7 @@ export function AppActivity({
   organizationId: string;
   robots: { id: string; name: string }[];
   runs: AppRun[];
-  installationId: string;
+  installationId?: string;
   token: Token;
 }) {
   const [events, setEvents] = useState<AppLogbookEvent[]>([]);
@@ -81,33 +84,37 @@ export function AppActivity({
   }, [appId, installationId, organizationId, refresh, token]);
   const visibleEvents = events.filter(
     (event) =>
-      event.installation_id === installationId &&
+      (!installationId || event.installation_id === installationId) &&
       (!runFilter || event.run_id === runFilter),
   );
 
-  const scopedRuns = runs.filter(
-    (run) =>
-      run.installation_id === installationId &&
-      (!runFilter || run.id === runFilter),
+  const availableRuns = runs.filter(
+    (run) => !installationId || run.installation_id === installationId,
+  );
+  const scopedRuns = availableRuns.filter(
+    (run) => !runFilter || run.id === runFilter,
   );
   const groupIds = [
     ...new Set([
       ...scopedRuns.map((run) => run.id),
-      ...visibleEvents.map((event) => event.run_id ?? "installation"),
+      ...visibleEvents.map(groupKey),
     ]),
   ];
   groupIds.sort((left, right) => {
     const stamp = (id: string) =>
       runs.find((run) => run.id === id)?.requested_at ??
-      visibleEvents.find((event) => (event.run_id ?? "installation") === id)
-        ?.occurred_at ??
+      visibleEvents.find((event) => groupKey(event) === id)?.occurred_at ??
       "";
     return stamp(right).localeCompare(stamp(left));
   });
   return (
     <StudioSection
-      title="Installation activity"
-      description="Runs and events for this installation."
+      title={installationId ? "Installation activity" : "App activity"}
+      description={
+        installationId
+          ? "Runs and events for this installation."
+          : "Runs and events across this App’s robot installations."
+      }
       titleId="app-activity-title"
       className="app-activity-panel"
       actions={
@@ -130,16 +137,14 @@ export function AppActivity({
               onChange={(event) => setQuery("run", event.target.value)}
             >
               <option value="">All App runs</option>
-              {runs
-                .filter((run) => run.installation_id === installationId)
-                .map((run) => (
-                  <option key={run.id} value={run.id}>
-                    {robots.find((robot) => robot.id === run.robot_id)?.name ??
-                      "Robot"}{" "}
-                    · {runStateLabel(run.state)} ·{" "}
-                    {new Date(run.requested_at).toLocaleString()}
-                  </option>
-                ))}
+              {availableRuns.map((run) => (
+                <option key={run.id} value={run.id}>
+                  {robots.find((robot) => robot.id === run.robot_id)?.name ??
+                    "Robot"}{" "}
+                  · {runStateLabel(run.state)} ·{" "}
+                  {new Date(run.requested_at).toLocaleString()}
+                </option>
+              ))}
             </select>
           </label>
         )}
@@ -173,7 +178,7 @@ export function AppActivity({
         <div className="studio-history-list">
           {groupIds.map((runId) => {
             const records = visibleEvents.filter(
-              (event) => (event.run_id ?? "installation") === runId,
+              (event) => groupKey(event) === runId,
             );
             const run = scopedRuns.find((item) => item.id === runId);
             const robot = robots.find(
@@ -185,17 +190,22 @@ export function AppActivity({
                 title={
                   run
                     ? "App run"
-                    : runId === "installation"
-                      ? "Installation activity"
-                      : "Recorded run"
+                    : runId === "installation:app"
+                      ? "App activity"
+                      : "Installation activity"
                 }
-                detail={robot?.name ?? "Robot"}
+                detail={
+                  robot?.name ?? (records[0]?.robot_id ? "Robot" : "Workspace")
+                }
                 state={run?.state}
+                emptyStateLabel={
+                  runId === "installation:app"
+                    ? "App activity"
+                    : "Installation activity"
+                }
                 time={run?.requested_at ?? records[0]?.occurred_at ?? ""}
                 href={
-                  runId !== "installation"
-                    ? resourcePath("runs", runId, organizationId)
-                    : undefined
+                  run ? resourcePath("runs", runId, organizationId) : undefined
                 }
                 eventCount={records.length}
                 partial={events.length === 100}
@@ -231,7 +241,7 @@ export function AppActivity({
           </h3>
           <p>
             {events.length
-              ? "Choose another run or clear the selected robot to see other records."
+              ? "Choose another run or clear the filter to see other records."
               : "App events recorded in Logbook will appear here with their robot and run context."}
           </p>
         </div>

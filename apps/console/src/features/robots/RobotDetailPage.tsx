@@ -32,6 +32,7 @@ export function RobotDetailPage(props: RobotDetailScope) {
     apps,
     revisions,
     operationId,
+    pendingRunAction,
     error,
     inventory,
     canRun,
@@ -313,7 +314,9 @@ export function RobotDetailPage(props: RobotDetailScope) {
                           }
                           type="button"
                           disabled={
-                            status?.connectivity !== "online" ||
+                            pendingRunAction ||
+                            (active?.state !== "accepted" &&
+                              status?.connectivity !== "online") ||
                             !!(
                               item.candidate &&
                               item.candidate.state !== "failed"
@@ -324,7 +327,11 @@ export function RobotDetailPage(props: RobotDetailScope) {
                             void action(item, active ? "stop" : "start")
                           }
                         >
-                          {active ? "Stop" : "Start"}
+                          {active?.state === "accepted"
+                            ? "Cancel start"
+                            : active
+                              ? "Stop"
+                              : "Start"}
                         </button>
                       )}
                     </div>

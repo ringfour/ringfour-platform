@@ -144,6 +144,73 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
         var retried=await Json(await Post(s.Owner,path,s.Input));Assert.Equal(accepted["installation_id"]!.ToString(),retried["installation_id"]!.ToString());Assert.NotEqual(accepted["operation_id"]!.ToString(),retried["operation_id"]!.ToString());
     }
     private static JsonObject StartInput(JsonNode binding) => new() { ["expected_revision_id"]=binding["revision_id"]!.DeepClone(), ["expected_configuration_revision_id"]=binding["configuration_revision_id"]!.DeepClone() };
+
+    [Fact]
+    public async Task Stop_for_an_accepted_start_is_queued_when_the_robot_disconnects()
+    {
+        await using var s=await Setup();
+        var install=await Json(await Post(s.Owner,$"/v1/robots/{s.Robot}/app-installations",s.Input));
+        await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",Applied(s,await Command(s,install))));
+        var path=$"/v1/app-installations/{install["installation_id"]}";
+        var binding=(await Json(await s.Owner.GetAsync(path)))["installed"]!;
+        var started=await Json(await Post(s.Owner,path+"/start",StartInput(binding)));
+        await Command(s,started);
+        s.Socket.Abort();
+
+        var stopped=await Json(await Post(s.Owner,path+"/stop",new JsonObject { ["expected_run_id"]=started["run_id"]!.DeepClone() }));
+        var original=await Json(await s.Owner.GetAsync($"/v1/app-operations/{stopped["operation_id"]}"));
+        Assert.True(DateTimeOffset.Parse(original["deadline_at"]!.ToString())>DateTimeOffset.UtcNow.AddDays(29));
+        await postgres.ExecuteAsync("UPDATE app_operations SET deadline_at=requested_at WHERE id=@id",("id",Guid.Parse(stopped["operation_id"]!.ToString())));
+        using (var scope=s.Factory.Services.CreateScope())
+            await AppInstallationWorker.Dispatch(scope.ServiceProvider.GetRequiredService<RingfourDbContext>(),Guid.Parse(stopped["operation_id"]!.ToString()),scope.ServiceProvider.GetRequiredService<DeviceConnectionManager>(),CancellationToken.None);
+        var operation=await Json(await s.Owner.GetAsync($"/v1/app-operations/{stopped["operation_id"]}"));
+        var run=await Json(await s.Owner.GetAsync($"/v1/app-runs/{started["run_id"]}"));
+        Assert.Equal("queued",operation["state"]!.ToString());
+        Assert.True(DateTimeOffset.Parse(operation["deadline_at"]!.ToString())>DateTimeOffset.UtcNow.AddDays(29));
+        Assert.Equal("accepted",run["state"]!.ToString());
+        Assert.Null(run["started_at"]);
+        await postgres.ExecuteAsync("UPDATE app_runs SET state='stopped', observed_at=requested_at, completed_at=requested_at WHERE id=@id",("id",Guid.Parse(started["run_id"]!.ToString())));
+        await postgres.ExecuteAsync("UPDATE app_operations SET deadline_at=requested_at WHERE id=@id",("id",Guid.Parse(stopped["operation_id"]!.ToString())));
+        using (var scope=s.Factory.Services.CreateScope())
+            await AppInstallationWorker.Dispatch(scope.ServiceProvider.GetRequiredService<RingfourDbContext>(),Guid.Parse(stopped["operation_id"]!.ToString()),scope.ServiceProvider.GetRequiredService<DeviceConnectionManager>(),CancellationToken.None);
+        Assert.Equal("succeeded",(await Json(await s.Owner.GetAsync($"/v1/app-operations/{stopped["operation_id"]}")))["state"]!.ToString());
+    }
+
+    [Fact]
+    public async Task Queued_cancellation_reaches_the_daemon_before_an_unacknowledged_start_is_replayed()
+    {
+        await using var s=await Setup();
+        var install=await Json(await Post(s.Owner,$"/v1/robots/{s.Robot}/app-installations",s.Input));
+        await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",Applied(s,await Command(s,install))));
+        var path=$"/v1/app-installations/{install["installation_id"]}";
+        var binding=(await Json(await s.Owner.GetAsync(path)))["installed"]!;
+        var started=await Json(await Post(s.Owner,path+"/start",StartInput(binding)));
+        using var scope=s.Factory.Services.CreateScope();
+        var db=scope.ServiceProvider.GetRequiredService<RingfourDbContext>();
+        var manager=scope.ServiceProvider.GetRequiredService<DeviceConnectionManager>();
+        var startId=Guid.Parse(started["operation_id"]!.ToString());
+        await AppInstallationWorker.Dispatch(db,startId,manager,CancellationToken.None);
+        using (var first=await DeviceSocket.ReceiveAsync(s.Socket))
+            Assert.Equal(started["operation_id"]!.ToString(),first.Payload().GetProperty("operation_id").GetString());
+
+        var stopped=await Json(await Post(s.Owner,path+"/stop",new JsonObject { ["expected_run_id"]=started["run_id"]!.DeepClone() }));
+        await AppInstallationWorker.Dispatch(db,startId,manager,CancellationToken.None);
+        await AppInstallationWorker.Dispatch(db,Guid.Parse(stopped["operation_id"]!.ToString()),manager,CancellationToken.None);
+        using (var next=await DeviceSocket.ReceiveAsync(s.Socket))
+            Assert.Equal(stopped["operation_id"]!.ToString(),next.Payload().GetProperty("operation_id").GetString());
+        await DeviceSocket.SendAsync(s.Socket,s.Robot,++s.ClientSequence,"ack",new JsonObject { ["operation_id"]=stopped["operation_id"]!.DeepClone() });
+        for (var attempt=0;attempt<50;attempt++)
+        {
+            var operation=await Json(await s.Owner.GetAsync($"/v1/app-operations/{stopped["operation_id"]}"));
+            if (operation["state"]!.ToString()=="accepted") break;
+            await Task.Delay(20);
+        }
+        Assert.Equal("accepted",(await Json(await s.Owner.GetAsync($"/v1/app-operations/{stopped["operation_id"]}")))["state"]!.ToString());
+        await AppInstallationWorker.Dispatch(db,startId,manager,CancellationToken.None);
+        using (var replay=await DeviceSocket.ReceiveAsync(s.Socket))
+            Assert.Equal(started["operation_id"]!.ToString(),replay.Payload().GetProperty("operation_id").GetString());
+    }
+
     private static JsonObject RunReport(Scenario s, JsonObject accepted, string state, bool includeOperation=true)
     {
         var now=AppProtocol.Timestamp(DateTimeOffset.UtcNow);var failed=state=="failed";

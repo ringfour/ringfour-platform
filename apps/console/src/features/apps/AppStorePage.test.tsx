@@ -368,7 +368,9 @@ test("the App detail robot selector includes robots without an installation", as
       focusAppId="app"
     />,
   );
-  const selector = await screen.findByRole("combobox", { name: "Robot" });
+  const selector = await screen.findByRole("combobox", {
+    name: "Robot installation",
+  });
   expect(
     within(selector).getByRole("option", { name: "Robot One · Not installed" }),
   ).toBeTruthy();
@@ -379,6 +381,30 @@ test("the App detail robot selector includes robots without an installation", as
       "href",
     ),
   ).toBe("/apps/app?workspace=org&install=1&robot=one&release=second-revision");
+});
+
+test("the App route stays at App level until a robot installation is selected", async () => {
+  setup({ owned: true, installed: true });
+  window.history.replaceState(null, "", "/apps/app/overview?workspace=org");
+  render(
+    <AppsPage
+      organizationId="org"
+      workspaceRole="developer"
+      focusAppId="app"
+    />,
+  );
+  expect(
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "Camera Snapshot Loop",
+    }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+  expect(
+    screen
+      .getByRole("link", { name: /Robot Two.*Release 1.0.0/ })
+      .getAttribute("href"),
+  ).toBe("/apps/app/overview?workspace=org&installation=installation-b");
 });
 
 test.each([{ owned: true }, { imported: true }])(

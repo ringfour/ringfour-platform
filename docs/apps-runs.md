@@ -14,6 +14,17 @@ start is pending. It never selects a newer run. Duplicate keys return the origin
 outcome; an already terminal run can be stopped idempotently without an engine
 mutation. A robot remains occupied during uncertain/offline delivery. Only a
 terminal observation or definitely undispatched failure releases its slot.
+For an accepted run that has not been observed running, Studio labels this action
+"Cancel start" and permits it while the robot is offline. The exact-run stop
+request has a 30-day dispatch deadline; if it is still undispatched when that
+deadline passes, the worker renews it. A dispatched request keeps its original
+deadline and immutable command identity. Cancellation remains pending until the
+Daemon reports the run's terminal state; it does not invent a device observation.
+If the start has not been acknowledged, dispatch sends the stop first and waits
+for its acknowledgement before replaying the start. The Daemon records the stop
+intent before considering the replayed start for launch.
+If the Daemon was already processing the start when cancellation was requested,
+the App may run briefly before the exact-run stop is applied.
 
 Device observations use the existing monotonic, deduplicated report stream.
 Installation and run reports share that stream. Run state can advance from

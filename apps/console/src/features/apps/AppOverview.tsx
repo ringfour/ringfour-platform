@@ -5,11 +5,13 @@ import {
   type AppRun,
   type Installation,
   type Revision,
+  type Robot,
   readJson,
   type Token,
 } from "@/lib/apps";
 import { appPath } from "@/lib/location";
 import { StudioSection } from "@/views/StudioPage";
+import { AppInstallationLinks } from "./views/AppInstallationLinks";
 import { LatestCapture } from "./views/LatestCapture";
 import { isCameraSnapshotLoop } from "./views/StoreHeaderImage";
 
@@ -17,18 +19,26 @@ export function AppOverview({
   app,
   organizationId,
   installation,
+  installations = [],
+  robots = [],
+  revisions = [],
   runs,
   revision,
   canOperate,
+  canInstall = false,
   onChanged,
   token,
 }: {
   app: App;
   organizationId: string;
   installation?: Installation;
+  installations?: Installation[];
+  robots?: Robot[];
+  revisions?: Revision[];
   runs: AppRun[];
   revision?: Revision;
   canOperate: boolean;
+  canInstall?: boolean;
   onChanged: () => void;
   token: Token;
 }) {
@@ -87,6 +97,36 @@ export function AppOverview({
   }, [latestFromProps?.id, declarations.length, token]);
   return (
     <div className="studio-sections">
+      {!installation && (
+        <StudioSection
+          title="Robot installations"
+          titleId="app-robot-installations"
+          description="Each robot keeps its own release, startup configuration and live settings."
+          actions={
+            canInstall ? (
+              <a
+                className="button-secondary"
+                href={`${appPath(app.id, organizationId)}&install=1`}
+              >
+                Install on a robot
+              </a>
+            ) : undefined
+          }
+        >
+          {installations.some((item) => !item.removed_at) ? (
+            <AppInstallationLinks
+              appId={app.id}
+              workspace={organizationId}
+              installations={installations.filter((item) => !item.removed_at)}
+              robots={robots}
+              revisions={revisions}
+              runs={runs}
+            />
+          ) : (
+            <p>Select a robot above to install this App.</p>
+          )}
+        </StudioSection>
+      )}
       {installation && (
         <StudioSection
           title={

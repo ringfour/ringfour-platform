@@ -11,6 +11,10 @@ Configuration requests are complete replacements: callers may send manifest
 defaults explicitly, validators never merge/insert defaults. Configuration rows
 are immutable. Failed/staged candidates preserve installed revision/configuration.
 Rollback requires a previously applied binding/configuration from that installation.
+Studio lists an App once in the Apps drawer and links each robot installation
+from that App. The App page shows all current installations; selecting one
+scopes release, configuration, live settings, files and run controls to that
+robot. Different robots may keep different installed releases and settings.
 
 The API persists the candidate, command and operation before dispatch. Robot row
 locking serializes installation changes and starts. An open development session

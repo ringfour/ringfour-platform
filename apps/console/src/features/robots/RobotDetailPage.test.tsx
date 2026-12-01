@@ -170,3 +170,78 @@ test("shows App inventory and starts the installed revision with an explicit bin
     ],
   ).toBeTruthy();
 });
+
+test("an offline robot still offers cancellation of an accepted start", async () => {
+  const calls: { path: string; body: unknown }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (init?.method === "POST" && path.endsWith("/stop")) {
+        calls.push({ path, body: JSON.parse(String(init.body)) });
+        return json({ operation_id: "stop-operation" }, 202);
+      }
+      if (path === "/api/v1/robots/robot")
+        return json({ id: "robot", name: "My Robot", organization_id: "org" });
+      if (path.endsWith("/app-status"))
+        return json({ connectivity: "offline", support: "not_negotiated" });
+      if (path.endsWith("/app-installations"))
+        return json({
+          items: [
+            {
+              id: "installation",
+              app_id: "app",
+              robot_id: "robot",
+              installed: {
+                revision_id: "revision",
+                configuration_revision_id: "configuration",
+              },
+              candidate: null,
+            },
+          ],
+        });
+      if (path.includes("/app-runs?"))
+        return json({
+          items: [
+            {
+              id: "run",
+              installation_id: "installation",
+              robot_id: "robot",
+              state: "accepted",
+              requested_at: new Date().toISOString(),
+              snapshot: { app_id: "app", revision_id: "revision" },
+            },
+          ],
+        });
+      if (path.includes("/app-logbook?")) return json({ items: [] });
+      if (path === "/api/v1/apps/app")
+        return json({ id: "app", name: "My App", app_key: "my-app" });
+      if (path === "/api/v1/app-revisions/revision")
+        return json({ id: "revision", manifest: { release: "1.0.0" } });
+      if (path.endsWith("/app-development")) return json({ session: null });
+      if (path.includes("/app-compatibility"))
+        return json({ status: "inventory_unavailable", missing_required: [] });
+      if (path === "/api/v1/app-operations/stop-operation")
+        return json({ id: "stop-operation", state: "queued", phase: "queued" });
+      return json({ error: { message: "unexpected" } }, 404);
+    }),
+  );
+  render(
+    <RobotDetailPage
+      robotId="robot"
+      workspaceRole="operator"
+      onBack={() => {}}
+      onManage={() => {}}
+    />,
+  );
+  const cancel = await screen.findByRole("button", { name: "Cancel start" });
+  expect(cancel).toHaveProperty("disabled", false);
+  await userEvent.click(cancel);
+  expect(calls).toEqual([
+    {
+      path: "/api/v1/app-installations/installation/stop",
+      body: { expected_run_id: "run" },
+    },
+  ]);
+  expect(cancel).toHaveProperty("disabled", true);
+});

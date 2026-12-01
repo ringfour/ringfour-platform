@@ -49,6 +49,7 @@ export function AppsPage(props: AppsScope) {
     actions: {
       refresh: refreshAfterOperation,
       run: update,
+      pendingCancellation,
       setChanging,
       markLiveDirty: setLiveDirty,
     },
@@ -150,7 +151,7 @@ export function AppsPage(props: AppsScope) {
             : focusedRevision?.id),
       )}
       execution={
-        (selectedInstallation || focusedSection === "overview") && (
+        (selectedInstallation || robotFilter) && (
           <AppExecution
             key={`${selectedInstallation?.id ?? "choose-target"}:${selectedInstallation?.installed?.revision_id ?? ""}`}
             app={focusedApp}
@@ -171,6 +172,7 @@ export function AppsPage(props: AppsScope) {
                 selectedInstallation.candidate.state !== "failed"
               )
             }
+            pendingCancellation={pendingCancellation}
             onAction={(kind) => {
               if (selectedInstallation) void update(selectedInstallation, kind);
             }}
@@ -206,11 +208,15 @@ export function AppsPage(props: AppsScope) {
           app={focusedApp}
           organizationId={organizationId}
           installation={selectedInstallation}
+          installations={focusedInstallations}
+          robots={robots}
+          revisions={revisionChoices[focusAppId ?? ""] ?? []}
           runs={runs}
           revision={revisionChoices[focusAppId ?? ""]?.find(
             (item) => item.id === selectedInstallation?.installed?.revision_id,
           )}
           canOperate={canOperate}
+          canInstall={canManage && !robotFilter}
           onChanged={refreshAfterOperation}
           token={token}
         />
@@ -291,23 +297,17 @@ export function AppsPage(props: AppsScope) {
           token={token}
         />
       )}
-      {detail &&
-        focusedSection === "activity" &&
-        (selectedInstallation ? (
-          <AppActivity
-            key={`${focusAppId ?? ""}:${selectedInstallation?.id ?? "all"}`}
-            appId={focusAppId ?? ""}
-            organizationId={organizationId}
-            robots={robots}
-            runs={runs.filter((run) => run.snapshot.app_id === focusAppId)}
-            installationId={selectedInstallation.id}
-            token={token}
-          />
-        ) : (
-          <p className="app-muted">
-            Choose a robot to see activity for its installation.
-          </p>
-        ))}
+      {detail && focusedSection === "activity" && (
+        <AppActivity
+          key={`${focusAppId ?? ""}:${selectedInstallation?.id ?? "all"}`}
+          appId={focusAppId ?? ""}
+          organizationId={organizationId}
+          robots={robots}
+          runs={runs.filter((run) => run.snapshot.app_id === focusAppId)}
+          installationId={selectedInstallation?.id}
+          token={token}
+        />
+      )}
     </AppDetailFrame>
   );
 }
