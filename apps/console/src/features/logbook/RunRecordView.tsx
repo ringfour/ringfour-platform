@@ -1,4 +1,5 @@
 import { PageHeading } from "@/components/PageHeading";
+import { RunStartStatus } from "@/components/RunStartStatus";
 import { StudioTime } from "@/components/StudioTime";
 import { AppFiles } from "@/features/files/AppFiles";
 import { Decisions } from "@/features/interactions/Decisions";
@@ -93,7 +94,11 @@ export function RunRecordView({
           <div>
             <dt>Last reported update</dt>
             <dd>
-              <StudioTime value={current.observed_at ?? current.requested_at} />
+              {current.observed_at ? (
+                <StudioTime value={current.observed_at} />
+              ) : (
+                "No robot report yet"
+              )}
             </dd>
           </div>
           <div>
@@ -124,6 +129,8 @@ export function RunRecordView({
           <dl>
             <dt>Run ID</dt>
             <dd>{current.id}</dd>
+            <dt>Start operation</dt>
+            <dd>{current.start_operation_id}</dd>
             <dt>Installation</dt>
             <dd>{current.installation_id}</dd>
             <dt>Requested</dt>
@@ -155,11 +162,11 @@ export function RunRecordView({
           }
         />
       )}
-      {current.failure && (
-        <p role="alert" className="app-feedback app-feedback-error">
-          {current.failure.message}
-        </p>
-      )}
+      <RunStartStatus
+        run={current}
+        organizationId={organizationId}
+        token={token}
+      />
       <StudioTabs label="Run sections">
         {["Overview", "Output"].map((label) => (
           <a
@@ -176,9 +183,14 @@ export function RunRecordView({
           <section className="logbook-current">
             <h2>Current situation</h2>
             <p>
-              {events.length
-                ? eventTitle(events[events.length - 1])
-                : current.state}
+              {current.state === "accepted"
+                ? "Waiting for the robot to report whether the App started."
+                : current.state === "failed" || current.state === "interrupted"
+                  ? (current.failure?.message ??
+                    "See the run status above for available details.")
+                  : events.length
+                    ? eventTitle(events[events.length - 1])
+                    : current.state}
             </p>
           </section>
           <RunTimeline

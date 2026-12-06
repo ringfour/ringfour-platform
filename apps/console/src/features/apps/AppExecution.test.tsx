@@ -26,6 +26,18 @@ test("an accepted start can be cancelled while the robot is offline", async () =
           missing_optional: [],
           missing_native: [],
         });
+      if (path.endsWith("/app-operations/operation"))
+        return Response.json({
+          id: "operation",
+          organization_id: "org",
+          installation_id: "installation",
+          run_id: "run",
+          kind: "start",
+          state: "accepted",
+          phase: "accepted",
+          acknowledged_at: new Date().toISOString(),
+          failure: null,
+        });
       return Response.json(
         { error: { message: "unexpected" } },
         { status: 404 },
@@ -41,6 +53,8 @@ test("an accepted start can be cancelled while the robot is offline", async () =
   } as Installation;
   const run = {
     id: "run",
+    organization_id: "org",
+    start_operation_id: "operation",
     installation_id: installation.id,
     robot_id: robot.id,
     state: "accepted",
@@ -63,6 +77,9 @@ test("an accepted start can be cancelled while the robot is offline", async () =
   };
   const view = render(<AppExecution {...props} />);
   const cancel = await screen.findByRole("button", { name: "Cancel start" });
+  expect(
+    await screen.findByText(/The Daemon acknowledged the start request/),
+  ).toBeTruthy();
   expect(cancel).toHaveProperty("disabled", false);
   await userEvent.click(cancel);
   expect(onAction).toHaveBeenCalledWith("stop");

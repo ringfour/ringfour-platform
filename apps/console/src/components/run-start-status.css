@@ -1,0 +1,35 @@
+.run-start-status {
+  margin: 16px 0;
+  padding: 16px 18px;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-accent-text);
+  background: var(--color-surface);
+}
+.run-start-status[data-tone="error"] {
+  border-left-color: var(--color-danger);
+}
+.run-start-status h3 {
+  margin: 0 0 6px;
+  font: 600 1rem / 1.3 var(--font-heading);
+  letter-spacing: 0;
+}
+.run-start-status p {
+  margin: 5px 0;
+  color: var(--color-foreground);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.run-start-status .run-start-status-facts {
+  color: var(--color-muted-foreground);
+  font-size: 0.8rem;
+}
+.run-start-status-facts span + span::before {
+  content: " · ";
+}
+.run-start-status a {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--color-accent-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+}

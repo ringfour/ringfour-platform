@@ -198,6 +198,33 @@ export function useAppsController({
       window.removeEventListener("focus", reloadOnFocus);
     };
   }, [token, organizationId, refresh]);
+  useEffect(() => {
+    if (!focusAppId) return;
+    let active = true;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const latest = await readLiveRuns(
+          token,
+          `/v1/organizations/${organizationId}/app-runs`,
+        );
+        if (active) setRuns(latest);
+      } catch {
+        // Keep the last known runs while the next poll retries.
+      } finally {
+        if (active)
+          timer = window.setTimeout(
+            poll,
+            document.visibilityState === "visible" ? 3000 : 10000,
+          );
+      }
+    };
+    timer = window.setTimeout(poll, 3000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [focusAppId, organizationId, token]);
 
   async function update(
     installation: Installation,

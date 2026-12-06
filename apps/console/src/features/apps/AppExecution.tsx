@@ -1,5 +1,6 @@
-import { AlertTriangle, Play, Square } from "lucide-react";
+import { Play, Square } from "lucide-react";
 import { useEffect, useState } from "react";
+import { RunStartStatus } from "@/components/RunStartStatus";
 import { StudioTime } from "@/components/StudioTime";
 import { compatibilityMessage } from "@/lib/app-compatibility";
 import {
@@ -13,7 +14,6 @@ import {
 } from "@/lib/apps";
 import { describeCapability } from "@/lib/capabilities";
 import { appPath, studioPath } from "@/lib/location";
-import { runStateLabel } from "@/views/RunStatus";
 
 type RobotAppStatus = {
   connectivity: "online" | "offline";
@@ -167,7 +167,7 @@ export function AppExecution({
           </p>
           <div className="mt-1 flex items-center gap-2.5">
             <span
-              className={`h-2.5 w-2.5 shrink-0 rounded-full ${currentRun && status?.connectivity === "online" ? "bg-success" : "bg-muted-foreground"}`}
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${status?.connectivity !== "online" ? "bg-muted-foreground" : currentRun?.state === "running" ? "bg-success" : currentRun?.state === "accepted" ? "bg-primary" : "bg-muted-foreground"}`}
             />
             <h2
               id="app-run-state-title"
@@ -268,6 +268,13 @@ export function AppExecution({
           )}
         </div>
       </div>
+      {currentRun?.state === "accepted" && (
+        <RunStartStatus
+          run={currentRun}
+          organizationId={organizationId}
+          token={token}
+        />
+      )}
       {otherRun && installation && (
         <div className="border-t border-border py-4 text-sm text-muted-foreground">
           {apps[otherRun.snapshot.app_id]?.name ?? "Another App"} is using this
@@ -321,18 +328,12 @@ export function AppExecution({
       {!currentRun &&
         latest &&
         ["failed", "interrupted"].includes(latest.state) && (
-          <div className="flex flex-col gap-3 border-t border-l-[3px] border-border border-l-destructive bg-background py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-              <div>
-                <p className="text-sm font-medium">
-                  Last run {runStateLabel(latest.state)}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {latest.failure?.message ?? "Inspect the run for details."}
-                </p>
-              </div>
-            </div>
+          <div className="studio-app-last-run">
+            <RunStartStatus
+              run={latest}
+              organizationId={organizationId}
+              token={token}
+            />
             <a
               className="text-sm font-semibold text-signal-text"
               href={studioPath("logbook", organizationId, latest.id)}
