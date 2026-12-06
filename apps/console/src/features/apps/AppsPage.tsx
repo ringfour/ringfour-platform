@@ -2,7 +2,14 @@ import { useCallback } from "react";
 import { AppOperationStatus } from "@/components/AppOperationStatus";
 import { PageHeading } from "@/components/PageHeading";
 import { AppFiles } from "@/features/files/AppFiles";
-import { appPath, useLocation } from "@/lib/location";
+import { compatibilityMessage } from "@/lib/app-compatibility";
+import {
+  type Compatibility,
+  type Installation,
+  readJson,
+  startInstalledApp,
+} from "@/lib/apps";
+import { appPath, useLocation, visit } from "@/lib/location";
 import { AppActivity } from "./AppActivity";
 import { AppExecution } from "./AppExecution";
 import { AppLiveSettings } from "./AppLiveSettings";
@@ -62,6 +69,42 @@ export function AppsPage(props: AppsScope) {
     activeFor,
     edit: editConfiguration,
   } = startup;
+  const runFromList = async (installation: Installation) => {
+    if (!canOperate || installation.organization_id !== organizationId)
+      throw new Error("Operator access is required to run this App.");
+    if (!installation.installed)
+      throw new Error("Install a release before running this App.");
+    if (installation.candidate && installation.candidate.state !== "failed")
+      throw new Error("Wait for the installation change to finish.");
+    if (
+      runs.some(
+        (run) =>
+          run.robot_id === installation.robot_id &&
+          (run.state === "accepted" || run.state === "running"),
+      )
+    )
+      throw new Error("This robot is already starting or running an App.");
+    const [status, compatibility] = await Promise.all([
+      readJson<{ connectivity: "online" | "offline" }>(
+        token,
+        `/v1/robots/${installation.robot_id}/app-status`,
+      ),
+      readJson<Compatibility>(
+        token,
+        `/v1/robots/${installation.robot_id}/app-compatibility?revision_id=${installation.installed.revision_id}`,
+      ),
+    ]);
+    if (status.connectivity !== "online")
+      throw new Error(
+        "The robot is offline. Start the App when it reconnects.",
+      );
+    if (compatibility.status !== "compatible")
+      throw new Error(compatibilityMessage(compatibility.status));
+    const result = await startInstalledApp(token, installation);
+    visit(
+      `${appPath(installation.app_id, organizationId, installation.id)}&operation=${encodeURIComponent(result.operation_id)}`,
+    );
+  };
   if (focusAppId && loading)
     return (
       <main className="app-workflow-page">
@@ -130,6 +173,8 @@ export function AppsPage(props: AppsScope) {
           loading={loading}
           error={error}
           onRetry={refreshAfterOperation}
+          canOperate={canOperate}
+          onRun={runFromList}
         />
       </>
     );

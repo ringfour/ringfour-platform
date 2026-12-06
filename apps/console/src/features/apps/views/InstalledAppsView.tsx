@@ -21,6 +21,8 @@ export function InstalledAppsView({
   loading,
   error,
   onRetry,
+  canOperate,
+  onRun,
 }: {
   workspace: string;
   apps: Record<string, App>;
@@ -33,6 +35,8 @@ export function InstalledAppsView({
   loading: boolean;
   error: string;
   onRetry: () => void;
+  canOperate: boolean;
+  onRun: (installation: Installation) => Promise<void>;
 }) {
   const search = query.trim().toLowerCase();
   const visible = Object.values(apps).flatMap((app) => {
@@ -224,6 +228,8 @@ export function InstalledAppsView({
                       robots={robots}
                       revisions={revisionChoices[app.id] ?? []}
                       runs={runs}
+                      canOperate={canOperate}
+                      onRun={onRun}
                     />
                   </div>
                 )}

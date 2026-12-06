@@ -664,10 +664,16 @@
 .app-installation-list li + li {
   border-top: 1px solid var(--color-border);
 }
-.app-installation-link {
+.app-installation-row {
   display: flex;
   align-items: center;
+}
+.app-installation-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
   gap: 12px;
+  min-width: 0;
   padding: 12px 24px;
   color: var(--color-foreground);
   font-size: 13px;
@@ -685,6 +691,22 @@
 }
 .app-installation-link-copy small {
   color: var(--color-muted-foreground);
+}
+.studio-shell .app-installation-run {
+  flex-shrink: 0;
+  min-height: 34px;
+  margin-right: 24px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+.app-installation-run:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.app-installation-run-error {
+  margin: 0 24px 12px;
+  color: var(--color-danger);
+  font-size: 13px;
 }
 .studio-app-header-content {
   display: grid;

@@ -268,6 +268,19 @@ export function mutateApp<T>(
   }).then((response) => response.json() as Promise<T>);
 }
 
+export function startInstalledApp(token: Token, installation: Installation) {
+  const binding = installation.installed;
+  if (!binding) throw new Error("This installation has no installed release.");
+  return mutateApp<{ operation_id: string }>(
+    token,
+    `/v1/app-installations/${installation.id}/start`,
+    {
+      expected_revision_id: binding.revision_id,
+      expected_configuration_revision_id: binding.configuration_revision_id,
+    },
+  );
+}
+
 export const appStateLabel = (state: string, phase?: string) => {
   if (state === "queued") return "Accepted · waiting for device";
   if (state === "accepted") return "Accepted by device";

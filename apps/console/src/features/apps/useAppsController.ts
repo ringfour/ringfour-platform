@@ -15,6 +15,7 @@ import {
   readJson,
   readLiveRuns,
   readPage,
+  startInstalledApp,
 } from "@/lib/apps";
 import {
   replaceQuery,
@@ -248,17 +249,14 @@ export function useAppsController({
         throw new Error("There is no active run to stop.");
       if (kind === "stop" && run?.state === "accepted")
         setPendingCancellation(true);
-      const accepted = await mutateApp<{ operation_id: string }>(
-        token,
-        `/v1/app-installations/${installation.id}/${kind}`,
-        kind === "stop"
-          ? { expected_run_id: run?.id }
-          : {
-              expected_revision_id: binding.revision_id,
-              expected_configuration_revision_id:
-                binding.configuration_revision_id,
-            },
-      );
+      const accepted =
+        kind === "start"
+          ? await startInstalledApp(token, installation)
+          : await mutateApp<{ operation_id: string }>(
+              token,
+              `/v1/app-installations/${installation.id}/stop`,
+              { expected_run_id: run?.id },
+            );
       setOperation(accepted.operation_id);
       setRefresh((value) => value + 1);
     } catch (cause) {

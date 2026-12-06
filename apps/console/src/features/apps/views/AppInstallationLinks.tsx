@@ -1,4 +1,5 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Play } from "lucide-react";
+import { useState } from "react";
 import type { AppRun, Installation, Revision, Robot } from "@/lib/apps";
 import { appPath } from "@/lib/location";
 import { RunStatus } from "@/views/RunStatus";
@@ -10,6 +11,8 @@ export function AppInstallationLinks({
   robots,
   revisions,
   runs,
+  canOperate = false,
+  onRun,
 }: {
   appId: string;
   workspace: string;
@@ -17,7 +20,14 @@ export function AppInstallationLinks({
   robots: Robot[];
   revisions: Revision[];
   runs: AppRun[];
+  canOperate?: boolean;
+  onRun?: (installation: Installation) => Promise<void>;
 }) {
+  const [pendingId, setPendingId] = useState("");
+  const [runError, setRunError] = useState<{
+    installationId: string;
+    message: string;
+  } | null>(null);
   const robotName = (id: string) =>
     robots.find((robot) => robot.id === id)?.name ?? "Robot";
   const sorted = [...installations].sort((a, b) =>
@@ -37,6 +47,20 @@ export function AppInstallationLinks({
             run.installation_id === installation.id &&
             ["accepted", "running"].includes(run.state),
         );
+        const robotBusy = runs.some(
+          (run) =>
+            run.robot_id === installation.robot_id &&
+            ["accepted", "running"].includes(run.state),
+        );
+        const runDisabledReason = !canOperate
+          ? "Operator access is required."
+          : installation.candidate && installation.candidate.state !== "failed"
+            ? "Wait for the installation change to finish."
+            : robotBusy
+              ? "This robot is already starting or running an App."
+              : pendingId
+                ? "A start request is in progress."
+                : "";
         const state = installation.candidate
           ? installation.candidate.state === "failed"
             ? "Change failed"
@@ -48,27 +72,63 @@ export function AppInstallationLinks({
             : "Not installed";
         return (
           <li key={installation.id}>
-            <a
-              className="app-installation-link"
-              href={appPath(appId, workspace, installation.id)}
-            >
-              <span className="app-installation-link-copy">
-                <strong>{robotName(installation.robot_id)}</strong>
-                <small>
-                  {installation.installed
-                    ? `Release ${revision?.manifest.release ?? "unavailable"}`
-                    : installation.candidate
-                      ? `Pending release ${revision?.manifest.release ?? "unavailable"}`
-                      : "No release installed"}
-                </small>
-              </span>
-              {active ? (
-                <RunStatus state={active.state} />
-              ) : (
-                <span>{state}</span>
+            <div className="app-installation-row">
+              <a
+                className="app-installation-link"
+                href={appPath(appId, workspace, installation.id)}
+              >
+                <span className="app-installation-link-copy">
+                  <strong>{robotName(installation.robot_id)}</strong>
+                  <small>
+                    {installation.installed
+                      ? `Release ${revision?.manifest.release ?? "unavailable"}`
+                      : installation.candidate
+                        ? `Pending release ${revision?.manifest.release ?? "unavailable"}`
+                        : "No release installed"}
+                  </small>
+                </span>
+                {active ? (
+                  <RunStatus state={active.state} />
+                ) : (
+                  <span>{state}</span>
+                )}
+                <ArrowRight size={16} aria-hidden="true" />
+              </a>
+              {onRun && installation.installed && (
+                <button
+                  className="app-installation-run button-primary"
+                  type="button"
+                  aria-label={`Run ${robotName(installation.robot_id)}`}
+                  title={runDisabledReason || undefined}
+                  disabled={Boolean(runDisabledReason)}
+                  onClick={async () => {
+                    setPendingId(installation.id);
+                    setRunError(null);
+                    try {
+                      await onRun(installation);
+                    } catch (cause) {
+                      setRunError({
+                        installationId: installation.id,
+                        message:
+                          cause instanceof Error
+                            ? cause.message
+                            : "Could not start this App.",
+                      });
+                    } finally {
+                      setPendingId("");
+                    }
+                  }}
+                >
+                  <Play size={15} aria-hidden="true" />
+                  {pendingId === installation.id ? "Starting…" : "Run"}
+                </button>
               )}
-              <ArrowRight size={16} aria-hidden="true" />
-            </a>
+            </div>
+            {runError?.installationId === installation.id && (
+              <p className="app-installation-run-error" role="alert">
+                {runError.message}
+              </p>
+            )}
           </li>
         );
       })}

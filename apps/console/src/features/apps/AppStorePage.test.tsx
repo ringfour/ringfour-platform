@@ -111,9 +111,13 @@ function setup({
               ? [
                   {
                     id: "installation-b",
+                    organization_id: "org",
                     app_id: "app",
                     robot_id: "two",
-                    installed: { revision_id: "revision" },
+                    installed: {
+                      revision_id: "revision",
+                      configuration_revision_id: "configuration",
+                    },
                     candidate: null,
                   },
                 ]
@@ -126,6 +130,8 @@ function setup({
           missing_optional: [],
           missing_native: [],
         });
+      if (url.pathname.endsWith("/app-status"))
+        return Response.json({ connectivity: "online" });
       if (url.pathname.endsWith("/app-operations/operation"))
         return Response.json({
           id: "operation",
@@ -405,6 +411,44 @@ test("the App route stays at App level until a robot installation is selected", 
       .getByRole("link", { name: /Robot Two.*Release 1.0.0/ })
       .getAttribute("href"),
   ).toBe("/apps/app/overview?workspace=org&installation=installation-b");
+});
+
+test("Run on an Apps card starts the exact installation and opens its controls", async () => {
+  const posts = setup({ owned: true, installed: true });
+  window.history.replaceState(null, "", "/apps?workspace=org");
+  render(<AppsPage organizationId="org" workspaceRole="operator" />);
+
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Run Robot Two" }),
+  );
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]).toEqual({
+    path: "/api/v1/app-installations/installation-b/start",
+    body: {
+      expected_revision_id: "revision",
+      expected_configuration_revision_id: "configuration",
+    },
+  });
+  expect(window.location.pathname).toBe("/apps/app/overview");
+  expect(window.location.search).toContain("installation=installation-b");
+  expect(window.location.search).toContain("operation=operation");
+});
+
+test("Run on an Apps card explains an incompatible robot without starting", async () => {
+  const posts = setup({ owned: true, installed: true, missing: true });
+  window.history.replaceState(null, "", "/apps?workspace=org");
+  render(<AppsPage organizationId="org" workspaceRole="operator" />);
+
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Run Robot Two" }),
+  );
+  expect(
+    await screen.findByText("This robot is missing a required capability."),
+  ).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toBe(
+    "This robot is missing a required capability.",
+  );
+  expect(posts).toHaveLength(0);
 });
 
 test.each([{ owned: true }, { imported: true }])(
