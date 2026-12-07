@@ -23,6 +23,7 @@ def enrolled(tmp_path):
         db_path=str(tmp_path / "daemon.db"),
         credential_path=str(tmp_path / "secret"),
         platform_url="http://platform",
+        apps_enabled=False,
     )
     migrate(settings.db_path)
     assert save_identity(
