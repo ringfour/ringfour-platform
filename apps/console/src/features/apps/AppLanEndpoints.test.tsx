@@ -1,13 +1,12 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { App, AppRun, Installation, Revision } from "@/lib/apps";
-import { AppOverview } from "./AppOverview";
+import type { AppRun, Installation, Revision } from "@/lib/apps";
+import { AppLanEndpoints } from "./AppLanEndpoints";
 
 afterEach(cleanup);
 
-test("App Overview uses the observed host port and hides stale LAN links", () => {
+test("LAN endpoints use the observed host port and hides stale LAN links", () => {
   const now = new Date().toISOString();
-  const app = { id: "app", name: "Dashboard" } as App;
   const installation = {
     id: "installation",
     lan_enabled: true,
@@ -38,22 +37,21 @@ test("App Overview uses the observed host port and hides stale LAN links", () =>
     ],
   } as AppRun;
   const props = {
-    app,
-    organizationId: "org",
     installation,
-    revision,
+    declarations: revision.manifest.endpoints ?? [],
+    now: Date.parse(now),
     canOperate: true,
     onChanged: vi.fn(),
     token: async () => "token",
   };
-  const view = render(<AppOverview {...props} runs={[run]} />);
+  const view = render(<AppLanEndpoints {...props} latest={run} />);
   const link = screen.getByRole("link", { name: "Open" });
   expect(link.getAttribute("href")).toBe("http://192.168.1.42:32781");
   expect(link.getAttribute("target")).toBe("_blank");
   view.rerender(
-    <AppOverview
+    <AppLanEndpoints
       {...props}
-      runs={[{ ...run, received_at: "2020-01-01T00:00:00Z" }]}
+      latest={{ ...run, received_at: "2020-01-01T00:00:00Z" }}
     />,
   );
   expect(screen.queryByRole("link", { name: "Open" })).toBeNull();

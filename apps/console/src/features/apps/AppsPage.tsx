@@ -12,6 +12,7 @@ import {
 import { appPath, useLocation, visit } from "@/lib/location";
 import { AppActivity } from "./AppActivity";
 import { AppExecution } from "./AppExecution";
+import { AppLanEndpoints, useEndpointRun } from "./AppLanEndpoints";
 import { AppLiveSettings } from "./AppLiveSettings";
 import { AppOverview } from "./AppOverview";
 import { AppReleaseManagement } from "./AppReleaseManagement";
@@ -62,6 +63,19 @@ export function AppsPage(props: AppsScope) {
     },
     startup,
   } = useAppsController(props);
+  const installedRevision = revisionChoices[focusAppId ?? ""]?.find(
+    (item) => item.id === selectedInstallation?.installed?.revision_id,
+  );
+  const endpoints =
+    selectedInstallation?.endpoints ??
+    installedRevision?.manifest.endpoints ??
+    [];
+  const { latest, now } = useEndpointRun(
+    runs,
+    selectedInstallation?.id,
+    focusedSection === "overview" && endpoints.length > 0,
+    token,
+  );
   const {
     editing,
     dirty: startupDirty,
@@ -225,6 +239,22 @@ export function AppsPage(props: AppsScope) {
         )
       }
       operation={operation}
+      endpoints={
+        focusedSection === "overview" &&
+        selectedInstallation &&
+        endpoints.length > 0 && (
+          <AppLanEndpoints
+            key={selectedInstallation.id}
+            installation={selectedInstallation}
+            declarations={endpoints}
+            latest={latest}
+            now={now}
+            canOperate={canOperate}
+            onChanged={refreshAfterOperation}
+            token={token}
+          />
+        )
+      }
     >
       {error && (
         <p role="alert" className="app-feedback app-feedback-error">
@@ -257,12 +287,10 @@ export function AppsPage(props: AppsScope) {
           robots={robots}
           revisions={revisionChoices[focusAppId ?? ""] ?? []}
           runs={runs}
-          revision={revisionChoices[focusAppId ?? ""]?.find(
-            (item) => item.id === selectedInstallation?.installed?.revision_id,
-          )}
+          revision={installedRevision}
           canOperate={canOperate}
           canInstall={canManage && !robotFilter}
-          onChanged={refreshAfterOperation}
+          latest={latest}
           token={token}
         />
       )}

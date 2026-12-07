@@ -20,6 +20,7 @@ export function AppDetailFrame({
   revision,
   operation,
   execution,
+  endpoints,
   children,
 }: {
   app: App;
@@ -32,6 +33,7 @@ export function AppDetailFrame({
   revision?: Revision;
   operation?: string;
   execution?: ReactNode;
+  endpoints?: ReactNode;
   children: ReactNode;
 }) {
   const robot = robots.find((item) => item.id === selected?.robot_id);
@@ -141,6 +143,7 @@ export function AppDetailFrame({
             <StoreHeaderImage app={app} priority />
             {execution}
           </div>
+          {endpoints}
         </PageHeading>
       }
     >

@@ -23,8 +23,9 @@ def digest(path: Path) -> str:
 
 
 def check(path: Path, expected: str) -> None:
-    if digest(path) != expected:
-        raise ValueError(f"Checksum mismatch: {path.name}")
+    actual = digest(path)
+    if actual != expected:
+        raise ValueError(f"Checksum mismatch: {path.name} (expected {expected}, got {actual})")
 
 
 def build(output: Path, source_root: Path) -> None:
@@ -49,10 +50,16 @@ def build(output: Path, source_root: Path) -> None:
             with tarfile.open(fileobj=io.BytesIO(archive)) as source:
                 source.extractall(extracted, filter="data")
             source = extracted / package["path"]
-            subprocess.run([
-                "uv", "build", "--python", release["build_python"], "--wheel", "--build-constraints",
-                str(source / "build-constraints.txt"), "--out-dir", str(built), str(source),
-            ], env=dict(os.environ, SOURCE_DATE_EPOCH=str(package["source_date_epoch"])), check=True)
+            # Setuptools records the generated WHEEL file's permissions in the ZIP.
+            subprocess.run(
+                [
+                    "uv", "build", "--python", release["build_python"], "--wheel", "--build-constraints",
+                    str(source / "build-constraints.txt"), "--out-dir", str(built), str(source),
+                ],
+                env=dict(os.environ, SOURCE_DATE_EPOCH=str(package["source_date_epoch"])),
+                umask=0o022,
+                check=True,
+            )
             check(built / package["filename"], package["sha256"])
 
         # Assemble beside the destination and publish only after all checks pass.
