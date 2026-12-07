@@ -251,6 +251,11 @@
           "type": "boolean",
           "default": false,
           "description": "Current-session support for run-scoped live settings; omitted means false."
+        },
+        "supports_app_storage": {
+          "type": "boolean",
+          "default": false,
+          "description": "Current-session support for persistent App volumes; omitted means false."
         }
       }
     },
@@ -383,6 +388,12 @@
           ]
         },
         "supports_live_settings": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "supports_app_storage": {
           "type": [
             "boolean",
             "null"

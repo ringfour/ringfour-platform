@@ -1,6 +1,7 @@
 import { AppOperationStatus } from "@/components/AppOperationStatus";
 import { PageHeading } from "@/components/PageHeading";
 import { StudioTime } from "@/components/StudioTime";
+import { RobotStorage } from "@/features/apps/AppStorage";
 import { AppArtwork } from "@/features/apps/views/AppArtwork";
 import { AppVariant } from "@/features/apps/views/AppVariant";
 import {
@@ -217,6 +218,13 @@ export function RobotDetailPage(props: RobotDetailScope) {
         />
       )}
       <div className="studio-split">
+        <RobotStorage
+          robotId={robotId}
+          token={token}
+          canOperate={["owner", "developer", "operator"].includes(
+            props.workspaceRole ?? "",
+          )}
+        />
         <StudioSection title="Installed Apps" titleId="installed-apps-heading">
           {!installations.length ? (
             <p className="app-muted">

@@ -146,6 +146,24 @@ def test_v2_authoring_and_manifest_validate_with_environment_and_live_settings()
         validate_authoring(invalid)
 
 
+def test_v2_storage_declaration_requires_unique_safe_names_and_access():
+    authoring = json.loads((CONTRACTS / "fixtures/apps/v2/authoring.json").read_text())
+    authoring["storage"] = {
+        "persistent": True,
+        "shared": [{"name": "models", "access": "read-only"}],
+    }
+    assert validate_authoring(authoring) == authoring
+    for shared in (
+        [{"name": "models", "access": "read-only"}, {"name": "models", "access": "read-write"}],
+        [{"name": "../models", "access": "read-only"}],
+        [{"name": "models", "access": "execute"}],
+    ):
+        invalid = copy.deepcopy(authoring)
+        invalid["storage"]["shared"] = shared
+        with pytest.raises(ValueError):
+            validate_authoring(invalid)
+
+
 def test_toolchain_build_requires_explicit_dockerfile_install(project):
     root, bundle, calls, _state = project
     document = read_json(root / "app.json")

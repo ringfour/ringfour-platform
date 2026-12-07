@@ -122,6 +122,7 @@ app.MapAppRegistryEndpoints();
 app.MapAppInstallationEndpoints();
 app.MapAppSettingsEndpoints();
 app.MapAppRunEndpoints();
+app.MapAppStorageEndpoints();
 app.MapAppDevelopmentEndpoints();
 app.MapAppRuntimeEndpoints();
 app.MapAppArtifactEndpoints();

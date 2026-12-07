@@ -50,6 +50,15 @@ contracts; update those together when changing behavior.
 - **Runtime evidence:** `app_run_outputs`, `app_artifacts`, and
   `app_idempotency_records` with their associated cursors/seals record durable,
   scoped runtime output, artifact delivery, and retry identity.
+- **Robot-local App storage:** `app_storage_volumes` records the desired volume
+  identity, namespace, lifecycle and last measured usage;
+  `app_storage_grants` binds shared access to an installation and exact release;
+  `app_storage_disk_observations` tracks robot free disk, observation sequence
+  and freshness. A device report is deduplicated in `app_device_reports`.
+  The Daemon's `app_storage_outbox` retries the same report until acknowledged.
+  Uninstall does not delete a private volume. Only an operator may request
+  deletion; active grants and runs block it. A changed deployment namespace
+  cannot expose or delete volumes from the previous namespace.
 
 See [catalog and sharing](apps-api-contract.md),
 [installation](apps-installation.md), [runs](apps-runs.md),

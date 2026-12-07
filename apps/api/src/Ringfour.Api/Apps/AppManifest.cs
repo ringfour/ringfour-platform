@@ -17,6 +17,9 @@ public static class AppManifest
             (endpoints.Select(x => x!["name"]!.GetValue<string>()).Distinct().Count() != endpoints.Count ||
              endpoints.Select(x => x!["port"]!.GetValue<int>()).Distinct().Count() != endpoints.Count))
             throw ApiException.InvalidInput("Endpoint names and container ports must be unique.");
+        if (manifest["storage"]?["shared"] is JsonArray shared &&
+            shared.Select(x => x!["name"]!.GetValue<string>()).Distinct().Count() != shared.Count)
+            throw ApiException.InvalidInput("Shared storage names must be unique.");
         var targets = manifest["targets"]!.AsArray();
         if (targets.Select(t => $"{t!["os"]}/{t["architecture"]}").Distinct().Count() != targets.Count)
             throw ApiException.InvalidInput("Image target platforms must be unique.");

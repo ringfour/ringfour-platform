@@ -37,6 +37,17 @@ For v2 Apps it also injects validated startup values declared in
 `configuration.environment`. The Daemon supplies run-scoped credentials and an owner-labeled
 artifact volume; see [App runtime](apps-runtime.md). Install preparation pulls and inspects images. Only a run may create and start a workload. See [hosted runs](apps-runs.md) for dispatch.
 
+The optional v2 storage declaration adds Daemon-owned local Docker volumes.
+The name and labels bind each private volume to the robot, deployment namespace
+and installation; a shared volume binds to the robot, namespace and declared
+name. The frozen run snapshot contains only granted mounts. The Daemon verifies
+labels, mount targets and access modes before adopting an existing container.
+Its durable storage outbox retries volume observations after network loss.
+Unused volumes are removed only after an operator requests deletion; Engine
+mount checks reject deletion while a container uses the volume. A new workspace
+or enrollment namespace cannot claim an older volume. The engine socket remains
+exclusive to the Daemon.
+
 ## App LAN endpoints
 
 App manifest v2 may declare up to 16 named HTTP container ports. Each name and

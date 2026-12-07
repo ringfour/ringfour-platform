@@ -22,6 +22,23 @@ ringfour-cli app bundle fetch .
 
 `bundle fetch` verifies the Python wheel bundle pinned by the project. If you already have a project, start with `app validate` in its directory.
 
+For robot-local working files, a v2 `app.yaml` can request storage:
+
+```yaml
+storage:
+  persistent: true
+  shared:
+    - name: models
+      access: read-only
+```
+
+`/data` is private to one installation on one robot. A requested shared volume
+appears at `/shared/models` only after a robot operator creates the volume and
+approves the installed release in Studio. The approval includes the declared
+access mode. A changed release needs a new approval. Run
+`ringfour-cli app validate .` after changing the declaration. Stored files stay on the robot
+across runs and uninstall; artifacts published for a run use a separate path.
+
 ## Build locally
 
 You need a working Docker Engine and Buildx. Each declared `linux/amd64` or `linux/arm64` target gets its own loaded image. The build remains local until you publish it.

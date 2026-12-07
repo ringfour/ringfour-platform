@@ -125,6 +125,7 @@ async def run_session(settings, identity, session_id, headers):
             offer["supports_app_runs"] = True
             offer["supports_manifest_v2"] = True
             offer["supports_live_settings"] = True
+            offer["supports_app_storage"] = True
         while True:
             try:
                 response = await client.post("/v1/device/app-protocol/negotiate", json=offer)

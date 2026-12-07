@@ -25,6 +25,9 @@ public sealed class RingfourDbContext(DbContextOptions<RingfourDbContext> option
     public DbSet<AppShare> AppShares => Set<AppShare>();
     public DbSet<AppImport> AppImports => Set<AppImport>();
     public DbSet<AppInstallation> AppInstallations => Set<AppInstallation>();
+    public DbSet<AppStorageVolume> AppStorageVolumes => Set<AppStorageVolume>();
+    public DbSet<AppStorageGrant> AppStorageGrants => Set<AppStorageGrant>();
+    public DbSet<AppStorageDiskObservation> AppStorageDiskObservations => Set<AppStorageDiskObservation>();
     public DbSet<AppConfigurationRevision> AppConfigurationRevisions => Set<AppConfigurationRevision>();
     public DbSet<AppSettingsRevision> AppSettingsRevisions => Set<AppSettingsRevision>();
     public DbSet<AppSettingsApplication> AppSettingsApplications => Set<AppSettingsApplication>();
@@ -344,6 +347,7 @@ public sealed class RingfourDbContext(DbContextOptions<RingfourDbContext> option
             e.Property(x => x.UninstallSupported).HasColumnName("uninstall_supported");
             e.Property(x => x.ManifestV2Supported).HasColumnName("manifest_v2_supported");
             e.Property(x => x.LiveSettingsSupported).HasColumnName("live_settings_supported");
+            e.Property(x => x.StorageSupported).HasColumnName("storage_supported");
             e.ToTable("robot_app_inventory"); e.HasKey(x => x.RobotId);
             e.Property(x => x.RobotId).HasColumnName("robot_id");
             e.Property(x => x.DeploymentNamespace).HasColumnName("deployment_namespace");
@@ -456,6 +460,63 @@ public sealed class RingfourDbContext(DbContextOptions<RingfourDbContext> option
             e.HasOne<AppRevision>().WithMany().HasForeignKey(x => new { x.AvailableRevisionId, x.AppId }).HasPrincipalKey(x => new { x.Id, x.AppId }).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<AppSettingsRevision>().WithMany().HasForeignKey(x => new { x.SelectedSettingsRevisionId, x.Id }).HasPrincipalKey(x => new { x.Id, x.InstallationId }).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_app_installation_json_objects", "(installed_binding IS NULL OR jsonb_typeof(installed_binding) = 'object') AND (candidate IS NULL OR jsonb_typeof(candidate) = 'object')"));
+        });
+        modelBuilder.Entity<AppStorageVolume>(e =>
+        {
+            e.ToTable("app_storage_volumes", t =>
+            {
+                t.HasCheckConstraint("ck_app_storage_volume_scope", "(scope = 'private' AND installation_id IS NOT NULL AND name = installation_id::text) OR (scope = 'shared' AND installation_id IS NULL AND name ~ '^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$' AND length(name) <= 32)");
+                t.HasCheckConstraint("ck_app_storage_volume_state", "state IN ('pending','available','deleting','deleted','error')");
+                t.HasCheckConstraint("ck_app_storage_volume_usage", "usage_bytes IS NULL OR usage_bytes >= 0");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.OrganizationId).HasColumnName("organization_id");
+            e.Property(x => x.RobotId).HasColumnName("robot_id");
+            e.Property(x => x.DeploymentNamespace).HasColumnName("deployment_namespace");
+            e.Property(x => x.InstallationId).HasColumnName("installation_id");
+            e.Property(x => x.Scope).HasColumnName("scope").HasMaxLength(16);
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(36);
+            e.Property(x => x.State).HasColumnName("state").HasMaxLength(16);
+            e.Property(x => x.ErrorCode).HasColumnName("error_code").HasMaxLength(32);
+            e.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.DeletedAt).HasColumnName("deleted_at");
+            e.Property(x => x.UsageBytes).HasColumnName("usage_bytes");
+            e.Property(x => x.MeasuredAt).HasColumnName("measured_at");
+            e.HasIndex(x => new { x.RobotId, x.DeploymentNamespace, x.Scope, x.Name }).IsUnique();
+            e.HasOne<Robot>().WithMany().HasForeignKey(x => new { x.RobotId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<AppInstallation>().WithMany().HasForeignKey(x => x.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AppStorageGrant>(e =>
+        {
+            e.ToTable("app_storage_grants", t => t.HasCheckConstraint("ck_app_storage_grant_access", "access IN ('read-only','read-write')"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.VolumeId).HasColumnName("volume_id");
+            e.Property(x => x.InstallationId).HasColumnName("installation_id");
+            e.Property(x => x.RevisionId).HasColumnName("revision_id");
+            e.Property(x => x.Access).HasColumnName("access").HasMaxLength(16);
+            e.Property(x => x.ApprovedByUserId).HasColumnName("approved_by_user_id");
+            e.Property(x => x.ApprovedAt).HasColumnName("approved_at");
+            e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
+            e.HasIndex(x => new { x.VolumeId, x.InstallationId, x.RevisionId }).IsUnique();
+            e.HasOne<AppStorageVolume>().WithMany().HasForeignKey(x => x.VolumeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<AppInstallation>().WithMany().HasForeignKey(x => x.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<AppRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.ApprovedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AppStorageDiskObservation>(e =>
+        {
+            e.ToTable("app_storage_disk_observations", t => t.HasCheckConstraint("ck_app_storage_disk_free", "free_bytes IS NULL OR free_bytes >= 0"));
+            e.HasKey(x => x.RobotId);
+            e.Property(x => x.RobotId).HasColumnName("robot_id");
+            e.Property(x => x.DeploymentNamespace).HasColumnName("deployment_namespace");
+            e.Property(x => x.FreeBytes).HasColumnName("free_bytes");
+            e.Property(x => x.ReportSequence).HasColumnName("report_sequence");
+            e.Property(x => x.ObservedAt).HasColumnName("observed_at");
+            e.HasOne<Robot>().WithMany().HasForeignKey(x => x.RobotId).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<AppConfigurationRevision>(e =>
         {

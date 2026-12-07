@@ -11,6 +11,7 @@ import {
 } from "@/lib/apps";
 import { appPath } from "@/lib/location";
 import { StudioSection } from "@/views/StudioPage";
+import { InstallationStorage } from "./AppStorage";
 import { AppInstallationLinks } from "./views/AppInstallationLinks";
 import { LatestCapture } from "./views/LatestCapture";
 import { isCameraSnapshotLoop } from "./views/StoreHeaderImage";
@@ -126,6 +127,15 @@ export function AppOverview({
             <p>Select a robot above to install this App.</p>
           )}
         </StudioSection>
+      )}
+      {installation && (
+        <InstallationStorage
+          installation={installation}
+          revision={revision}
+          token={token}
+          canOperate={canOperate}
+          active={!!currentRun}
+        />
       )}
       {installation && (
         <StudioSection

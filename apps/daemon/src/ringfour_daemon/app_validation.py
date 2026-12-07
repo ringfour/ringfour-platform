@@ -19,7 +19,7 @@ SCHEMAS = {
     name: json.loads(
         files("ringfour_daemon").joinpath("app_schemas", name + ".json").read_text()
     )
-    for name in ("manifest", "manifest_v2", "api", "device", "error")
+    for name in ("manifest", "manifest_v2", "api", "device", "error", "storage")
 }
 REGISTRY = Registry().with_resources(
     (value["$id"], Resource.from_contents(value)) for value in SCHEMAS.values()
@@ -89,6 +89,9 @@ def validate_manifest(manifest):
     endpoints = manifest.get("endpoints", [])
     if len({item["name"] for item in endpoints}) != len(endpoints) or len({item["port"] for item in endpoints}) != len(endpoints):
         raise ValueError("Endpoint names and container ports must be unique")
+    shared = manifest.get("storage", {}).get("shared", [])
+    if len({item["name"] for item in shared}) != len(shared):
+        raise ValueError("Shared storage names must be unique")
     if version == 2:
         mappings = manifest["configuration"].get("environment", {})
         if len(mappings) > 32:

@@ -1050,6 +1050,177 @@ namespace Ringfour.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ringfour.Api.Persistence.AppStorageDiskObservation", b =>
+                {
+                    b.Property<Guid>("RobotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("robot_id");
+
+                    b.Property<Guid>("DeploymentNamespace")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deployment_namespace");
+
+                    b.Property<long?>("FreeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("free_bytes");
+
+                    b.Property<DateTimeOffset>("ObservedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("observed_at");
+
+                    b.Property<long>("ReportSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("report_sequence");
+
+                    b.HasKey("RobotId");
+
+                    b.ToTable("app_storage_disk_observations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_app_storage_disk_free", "free_bytes IS NULL OR free_bytes >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Ringfour.Api.Persistence.AppStorageGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("access");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid>("ApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_user_id");
+
+                    b.Property<Guid>("InstallationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("installation_id");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_id");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid>("VolumeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("volume_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovedByUserId");
+
+                    b.HasIndex("InstallationId");
+
+                    b.HasIndex("RevisionId");
+
+                    b.HasIndex("VolumeId", "InstallationId", "RevisionId")
+                        .IsUnique();
+
+                    b.ToTable("app_storage_grants", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_app_storage_grant_access", "access IN ('read-only','read-write')");
+                        });
+                });
+
+            modelBuilder.Entity("Ringfour.Api.Persistence.AppStorageVolume", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid>("DeploymentNamespace")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deployment_namespace");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("error_code");
+
+                    b.Property<Guid?>("InstallationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("installation_id");
+
+                    b.Property<DateTimeOffset?>("MeasuredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("measured_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("RobotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("robot_id");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<long?>("UsageBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("usage_bytes");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("InstallationId");
+
+                    b.HasIndex("RobotId", "OrganizationId");
+
+                    b.HasIndex("RobotId", "DeploymentNamespace", "Scope", "Name")
+                        .IsUnique();
+
+                    b.ToTable("app_storage_volumes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_app_storage_volume_scope", "(scope = 'private' AND installation_id IS NOT NULL AND name = installation_id::text) OR (scope = 'shared' AND installation_id IS NULL AND name ~ '^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$' AND length(name) <= 32)");
+
+                            t.HasCheckConstraint("ck_app_storage_volume_state", "state IN ('pending','available','deleting','deleted','error')");
+
+                            t.HasCheckConstraint("ck_app_storage_volume_usage", "usage_bytes IS NULL OR usage_bytes >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Ringfour.Api.Persistence.DevicePairingRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1605,6 +1776,10 @@ namespace Ringfour.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("session_id");
 
+                    b.Property<bool>("StorageSupported")
+                        .HasColumnType("boolean")
+                        .HasColumnName("storage_supported");
+
                     b.Property<bool>("Supported")
                         .HasColumnType("boolean")
                         .HasColumnName("supported");
@@ -2137,6 +2312,63 @@ namespace Ringfour.Api.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("RevisionId", "AppId", "PublisherOrganizationId")
                         .HasPrincipalKey("Id", "AppId", "PublisherOrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ringfour.Api.Persistence.AppStorageDiskObservation", b =>
+                {
+                    b.HasOne("Ringfour.Api.Persistence.Robot", null)
+                        .WithMany()
+                        .HasForeignKey("RobotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ringfour.Api.Persistence.AppStorageGrant", b =>
+                {
+                    b.HasOne("Ringfour.Api.Persistence.User", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ringfour.Api.Persistence.AppInstallation", null)
+                        .WithMany()
+                        .HasForeignKey("InstallationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ringfour.Api.Persistence.AppRevision", null)
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ringfour.Api.Persistence.AppStorageVolume", null)
+                        .WithMany()
+                        .HasForeignKey("VolumeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ringfour.Api.Persistence.AppStorageVolume", b =>
+                {
+                    b.HasOne("Ringfour.Api.Persistence.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ringfour.Api.Persistence.AppInstallation", null)
+                        .WithMany()
+                        .HasForeignKey("InstallationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Ringfour.Api.Persistence.Robot", null)
+                        .WithMany()
+                        .HasForeignKey("RobotId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

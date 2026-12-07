@@ -224,6 +224,9 @@ def validate_manifest(value):
     endpoints = value.get("endpoints", [])
     if len({item["name"] for item in endpoints}) != len(endpoints) or len({item["port"] for item in endpoints}) != len(endpoints):
         raise ValueError("Endpoint names and container ports must be unique")
+    shared = value.get("storage", {}).get("shared", [])
+    if len({item["name"] for item in shared}) != len(shared):
+        raise ValueError("Shared storage names must be unique")
     platforms = [(target["os"], target["architecture"]) for target in value["targets"]]
     if len(set(platforms)) != len(platforms):
         raise ValueError("Image target platforms must be unique")

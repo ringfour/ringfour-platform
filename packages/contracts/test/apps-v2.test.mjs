@@ -82,3 +82,13 @@ test("declared HTTP endpoints are bounded and unique", async () => {
   assert.throws(() => validateManifest({...withEndpoints, endpoints: [{name: "dashboard", port: 7860, protocol: "tcp"}]}), /invalid_manifest/);
   assert.throws(() => validateManifest({...withEndpoints, endpoints: [{name: "dashboard", port: 0, protocol: "http"}]}), /invalid_manifest/);
 });
+
+test("v2 storage declares bounded volumes without granting arbitrary mounts", async () => {
+  const manifest = await load("manifest");
+  const withStorage = {...manifest, storage: {persistent: true, shared: [{name: "models", access: "read-only"}]}};
+  assert.equal(validateManifest(withStorage), withStorage);
+  assert.throws(() => validateManifest({...withStorage, storage: {shared: [{name: "models", access: "read-only"}, {name: "models", access: "read-write"}]}}), /duplicate_storage_name/);
+  assert.throws(() => validateManifest({...withStorage, storage: {shared: [{name: "..\/models", access: "read-only"}]}}), /invalid_manifest/);
+  assert.throws(() => validateManifest({...withStorage, storage: {shared: [{name: "models", access: "execute"}]}}), /invalid_manifest/);
+  assert.throws(() => validateManifest({...withStorage, storage: {persistent: true, mounts: ["/host"]}}), /invalid_manifest/);
+});

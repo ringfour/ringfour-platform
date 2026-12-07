@@ -16,6 +16,17 @@ checks relative paths, count/byte limits and hashes, and freezes that publicatio
 Changing/deleting the App source afterward cannot change the snapshot. Local
 spool and upload state survive Daemon replacement. Confirm upload before cleanup.
 
+Optional v2 App storage is separate from artifacts. `/data` is a private
+read-write Docker volume scoped to one installation, robot and deployment
+namespace. `/shared/<name>` mounts only a named volume approved for that
+installation and release, in the declared read-only or read-write mode. The
+Daemon verifies volume labels and container mounts during creation and recovery.
+It initializes volume permissions for the non-root App user. These volumes
+survive stops, new runs, revisions, Daemon restarts and uninstall. Explicit
+operator deletion is the only cleanup path; another enrollment namespace cannot
+attach the retained volume. A missing grant or unavailable volume fails the
+start with a storage error. Apps must handle their own file format compatibility.
+
 Output uses the executor's bounded durable prefixes and sealing state. Delivery
 accepts completed runs, exact offset retries and truncation indicators; terminal
 state must not discard late trusted evidence. Hosted storage is App-run scoped,

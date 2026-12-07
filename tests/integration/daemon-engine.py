@@ -181,7 +181,10 @@ def main():
                 'FROM alpine:3.20\nWORKDIR /app\nCOPY main.sh /app/main.sh\nUSER 10001:10001\nENTRYPOINT ["/bin/sh","/app/main.sh"]\n'
             )
             (root / "main.sh").write_text(
-                'cat /app/ringfour-config.json\nprintf "ready\\n"\nprintf "stderr evidence\\n" >&2\nsleep 120\n'
+                'cat /app/ringfour-config.json\n'
+                'if [ -d /data ]; then if [ -f /data/state ]; then cat /data/state; else printf "private-survived\\n" > /data/state; fi; fi\n'
+                'if [ -d /shared/models ]; then if [ -d /data ]; then printf "shared-survived\\n" > /shared/models/state; else cat /shared/models/state; if (printf "blocked" >> /shared/models/state) 2>/dev/null; then echo "unexpected-write"; else echo "readonly-enforced"; fi; fi; fi\n'
+                'printf "ready\\n"\nprintf "stderr evidence\\n" >&2\nsleep 120\n'
             )
             tag = "127.0.0.1:5000/apps/recovery:v1"
             command(
@@ -312,6 +315,46 @@ def main():
             executor.remove(run)
             assert executor.engine.container(container_id) is None
             assert executor.start(run)["state"] == "stopped"
+            # A new run and release reuse the installation's private volume.
+            # A different installation reads the shared volume through a
+            # read-only Docker mount, and cannot append to it.
+            def storage_run(binding, storage, revision_id):
+                next_run, next_operation = str(uuid.uuid4()), str(uuid.uuid4())
+                with connect(db) as conn:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO app_installations(installation_id,robot_id,app_id,updated_at) VALUES (?,?,?,?)",
+                        (binding, robot, app, now),
+                    )
+                    conn.execute(
+                        "INSERT INTO device_operations VALUES (?,?,'app.start',1,'{}','accepted',?,?,NULL)",
+                        (next_operation, robot, "2099-01-01T00:00:00Z", now),
+                    )
+                    conn.execute(
+                        "INSERT INTO app_runs(run_id,installation_id,robot_id,operation_id,app_id,revision_id,image_digest,configuration_revision_id,snapshot_json,state,requested_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'accepted',?,?)",
+                        (next_run, binding, robot, next_operation, app, revision_id,
+                         reference, str(uuid.uuid4()), json.dumps({"image": reference,
+                         "configuration": {"sample_count": 2}, "storage": storage}), now, now),
+                    )
+                assert executor.start(next_run)["state"] == "running"
+                return next_run
+
+            writer = storage_run(installation, {"persistent": True, "shared": [
+                {"name": "models", "access": "read-write"}]}, revision)
+            writer_row = executor.stop(writer)
+            assert b"ready" in writer_row["stdout"]
+            executor.remove(writer)
+            reader_installation = str(uuid.uuid4())
+            reader = storage_run(reader_installation, {"persistent": False, "shared": [
+                {"name": "models", "access": "read-only"}]}, str(uuid.uuid4()))
+            reader_row = executor.stop(reader)
+            assert b"shared-survived" in reader_row["stdout"]
+            assert b"readonly-enforced" in reader_row["stdout"]
+            assert b"unexpected-write" not in reader_row["stdout"]
+            executor.remove(reader)
+            upgraded = storage_run(installation, {"persistent": True, "shared": []}, str(uuid.uuid4()))
+            upgraded_row = executor.stop(upgraded)
+            assert b"private-survived" in upgraded_row["stdout"]
+            executor.remove(upgraded)
             print(
                 json.dumps(
                     {
@@ -323,6 +366,8 @@ def main():
                         "actual_daemon_replacement": True,
                         "output_durable_before_remove": True,
                         "no_container_on_pull": True,
+                        "private_storage_survived_revision": True,
+                        "shared_storage_read_only_enforced": True,
                     }
                 )
             )

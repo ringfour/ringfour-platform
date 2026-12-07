@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 import httpx
 from jsonschema import ValidationError
 
-from . import agent_inventory, app_installations, app_validation, operations
+from . import agent_inventory, app_installations, app_storage, app_validation, operations
 from .agent_inventory import utc_now
 from .app_engine import ACTIVE, EngineError
 from .db import connect
@@ -343,6 +343,13 @@ async def launch(settings, executor, operation, client):
         app_validation.validate_configuration(manifest, snapshot["configuration"])
         if app_validation.configuration_environment(manifest, snapshot["configuration"]) != snapshot.get("configuration_environment", {}):
             raise EngineError("revision_unavailable")
+        declaration = manifest.get("storage", {})
+        expected_storage = None
+        if declaration.get("persistent", False) or declaration.get("shared", []):
+            expected_storage = {"persistent": declaration.get("persistent", False),
+                                "shared": declaration.get("shared", [])}
+        if snapshot.get("storage") != expected_storage:
+            raise EngineError("revision_unavailable")
         checked = await agent_inventory.check_fresh(settings, manifest)
         if checked["status"] != "compatible":
             for key in ("missing_required", "missing_native"):
@@ -386,6 +393,10 @@ async def tick(settings, executor, headers):
         base_url=executor.identity["platform_url"], headers=headers, timeout=15
     ) as client:
         await app_installations.deliver(settings, client)
+        try:
+            await app_storage.sync(settings, executor, client)
+        except (httpx.HTTPError, EngineError, ValueError, sqlite3.Error) as error:
+            logger.warning("App storage reconciliation pending (%s); retaining intent.", type(error).__name__)
         with closing(connect(settings.db_path)) as conn:
             starts = [
                 operations.get(settings.db_path, r[0])

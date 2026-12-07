@@ -26,7 +26,7 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
         public JsonObject Input => new(){["revision_id"]=Revision["id"]!.DeepClone(),["share_id"]=null,["configuration"]=Revision["manifest"]!["configuration"]!["defaults"]!.DeepClone()};
         public async ValueTask DisposeAsync(){Socket.Abort();Socket.Dispose();Owner.Dispose();Device.Dispose();await Factory.DisposeAsync();await Registry.DisposeAsync();}
     }
-    private async Task<Scenario> Setup(bool supported=true, bool manifestV2=false, bool? negotiatedManifestV2=null, bool liveSettings=false, bool automaticDispatch=false, bool uninstallSupported=false, bool lanEndpoints=false)
+    private async Task<Scenario> Setup(bool supported=true, bool manifestV2=false, bool? negotiatedManifestV2=null, bool liveSettings=false, bool automaticDispatch=false, bool uninstallSupported=false, bool lanEndpoints=false, bool storage=false)
     {
         var registry=new RegistryFixture();var options=registry.Configuration().ToDictionary(x=>x.Key,x=>x.Value);options["Apps:LiveSettingsEnabled"]=liveSettings.ToString();options["Apps:InstallationSweepMilliseconds"]="3600000";
         var factory=new ApiFactory(postgres.ConnectionString,extraConfiguration:options,automaticAppDispatch:automaticDispatch);var owner=factory.CreateAuthenticatedClient("auth0|"+Guid.NewGuid());
@@ -34,10 +34,10 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
         var(_,token)=await RobotTests.IssueToken(owner,robot);var(credential,secret)=await DeviceEnrollmentTests.Enroll(factory,token);
         var socket=await DeviceSocket.ConnectAsync(factory,robot,credential,secret);using var welcome=await DeviceSocket.ReceiveAsync(socket);var session=welcome.Payload().GetProperty("session_id").GetGuid();
         var machine=factory.CreateClient();machine.DefaultRequestHeaders.Add("x-ringfour-credential-id",credential.ToString());machine.DefaultRequestHeaders.Add("x-ringfour-credential-secret",secret);machine.DefaultRequestHeaders.Add("x-ringfour-device-session",session.ToString());var ns=Guid.NewGuid();
-        await Json(await machine.PostAsJsonAsync("/v1/device/app-protocol/negotiate",new {session_id=session,deployment_namespace=ns,supported_app_protocol_versions=new[]{1},supports_app_installations=supported,supports_app_runs=supported,supports_manifest_v2=negotiatedManifestV2??manifestV2,supports_live_settings=liveSettings,supports_app_uninstall=uninstallSupported}));
+        await Json(await machine.PostAsJsonAsync("/v1/device/app-protocol/negotiate",new {session_id=session,deployment_namespace=ns,supported_app_protocol_versions=new[]{1},supports_app_installations=supported,supports_app_runs=supported,supports_manifest_v2=negotiatedManifestV2??manifestV2,supports_live_settings=liveSettings,supports_app_uninstall=uninstallSupported,supports_app_storage=storage}));
         var report=Fixture("base101_inventory");report["deployment_namespace"]=ns.ToString();report["report_id"]=Guid.NewGuid().ToString();await Json(await machine.PutAsJsonAsync("/v1/device/app-inventory",report));
         var manifestPath=manifestV2?"contracts/fixtures/apps/v2/manifest.json":"contracts/fixtures/apps/v1/manifest.json";
-        var manifest=JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,manifestPath)))!.AsObject();if(lanEndpoints) manifest["endpoints"]=new JsonArray(new JsonObject { ["name"]="dashboard", ["port"]=7860, ["protocol"]="http" });manifest["app_key"]="check-"+Guid.NewGuid().ToString("N");manifest["targets"]![0]!["image"]=registry.Image;
+        var manifest=JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,manifestPath)))!.AsObject();if(lanEndpoints) manifest["endpoints"]=new JsonArray(new JsonObject { ["name"]="dashboard", ["port"]=7860, ["protocol"]="http" });if(storage) manifest["storage"]=new JsonObject { ["persistent"]=true, ["shared"]=new JsonArray(new JsonObject { ["name"]="models", ["access"]="read-only" }) };manifest["app_key"]="check-"+Guid.NewGuid().ToString("N");manifest["targets"]![0]!["image"]=registry.Image;
         var revision=await Json(await Post(owner,$"/v1/organizations/{org}/app-revisions",new JsonObject{["manifest"]=manifest,["visibility"]="unlisted"}));
         return new Scenario{Factory=factory,Registry=registry,Owner=owner,Device=machine,Socket=socket,Robot=robot,Organization=org,Namespace=ns,Revision=revision};
     }
@@ -265,6 +265,51 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
         Assert.Equal(250,snapshot["runtime_settings"]!["interval_ms"]!.GetValue<int>());
         Assert.NotNull(snapshot["initial_settings_application_id"]);
         Assert.True(JsonNode.DeepEquals(snapshot,(await Json(await s.Owner.GetAsync($"/v1/app-runs/{accepted["run_id"]}")))["snapshot"]));
+    }
+
+    [Fact]
+    public async Task Storage_grants_bind_exact_release_and_volume_and_delete_waits_for_an_idle_robot()
+    {
+        await using var s=await Setup(manifestV2:true,liveSettings:true,storage:true);
+        var install=await Json(await Post(s.Owner,$"/v1/robots/{s.Robot}/app-installations",s.Input));
+        await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",Applied(s,await Command(s,install))));
+        var installationId=Guid.Parse(install["installation_id"]!.ToString());
+        var path=$"/v1/app-installations/{installationId}";
+        var binding=(await Json(await s.Owner.GetAsync(path)))["installed"]!;
+        await Error(await Post(s.Owner,path+"/start",StartInput(binding)),409,"storage_unavailable");
+        var volume=await Json(await s.Owner.PostAsJsonAsync($"/v1/robots/{s.Robot}/app-storage/volumes",new {name="models"}));
+        var volumeId=Guid.Parse(volume["id"]!.ToString());
+        await Error(await Post(s.Owner,path+"/start",StartInput(binding)),409,"storage_access_required");
+        await Error(await s.Owner.PutAsJsonAsync(path+$"/storage-grants/{volumeId}",new {revision_id=Guid.Parse(s.Revision["id"]!.ToString()),access="read-write"}),409,"storage_access_required");
+        var grant=await Json(await s.Owner.PutAsJsonAsync(path+$"/storage-grants/{volumeId}",new {revision_id=Guid.Parse(s.Revision["id"]!.ToString()),access="read-only"}));
+        var work=await Json(await s.Device.GetAsync("/v1/device/app-storage-work"));
+        Assert.Equal(s.Namespace.ToString(),work["deployment_namespace"]!.ToString());
+        Assert.Equal("pending",work["volumes"]![0]!["state"]!.ToString());
+        var observedAt=AppProtocol.Timestamp(DateTimeOffset.UtcNow);
+        var report=new JsonObject { ["deployment_namespace"]=s.Namespace.ToString(), ["report_id"]=Guid.NewGuid().ToString(),
+            ["report_sequence"]=1, ["observed_at"]=observedAt, ["free_bytes"]=1024L,
+            ["volumes"]=new JsonArray(new JsonObject { ["volume_id"]=volumeId.ToString(), ["state"]="available", ["usage_bytes"]=512L }) };
+        var receipt=await Json(await s.Device.PutAsJsonAsync("/v1/device/app-storage-observations",report));
+        Assert.True(JsonNode.DeepEquals(receipt,await Json(await s.Device.PutAsJsonAsync("/v1/device/app-storage-observations",report))));
+        var listing=await Json(await s.Owner.GetAsync($"/v1/robots/{s.Robot}/app-storage"));
+        Assert.Equal(512L,listing["volumes"]![0]!["usage_bytes"]!.GetValue<long>());
+        Assert.Equal(1024L,listing["free_bytes"]!.GetValue<long>());
+        var started=await Json(await Post(s.Owner,path+"/start",StartInput(binding)));
+        var run=await Json(await s.Owner.GetAsync($"/v1/app-runs/{started["run_id"]}"));
+        Assert.True(run["snapshot"]!["storage"]!["persistent"]!.GetValue<bool>());
+        Assert.Equal("read-only",run["snapshot"]!["storage"]!["shared"]![0]!["access"]!.ToString());
+        await Error(await s.Owner.DeleteAsync(path+$"/storage-grants/{grant["id"]}"),409,"execution_conflict");
+        await Error(await s.Owner.DeleteAsync($"/v1/robots/{s.Robot}/app-storage/volumes/{volumeId}"),409,"execution_conflict");
+        await postgres.ExecuteAsync("UPDATE app_runs SET state='stopped',observed_at=requested_at,completed_at=requested_at WHERE id=@id",("id",Guid.Parse(started["run_id"]!.ToString())));
+        Assert.Equal(HttpStatusCode.NoContent,(await s.Owner.DeleteAsync(path+$"/storage-grants/{grant["id"]}")).StatusCode);
+        await Json(await s.Owner.DeleteAsync($"/v1/robots/{s.Robot}/app-storage/volumes/{volumeId}"));
+        work=await Json(await s.Device.GetAsync("/v1/device/app-storage-work"));
+        Assert.Contains(work["volumes"]!.AsArray(),x=>x!["id"]!.ToString()==volumeId.ToString() && x["state"]!.ToString()=="deleting");
+        report["report_id"]=Guid.NewGuid().ToString();report["report_sequence"]=2;report["observed_at"]=AppProtocol.Timestamp(DateTimeOffset.UtcNow);
+        report["volumes"]=new JsonArray(new JsonObject { ["volume_id"]=volumeId.ToString(), ["state"]="deleted", ["usage_bytes"]=null });
+        await Json(await s.Device.PutAsJsonAsync("/v1/device/app-storage-observations",report));
+        listing=await Json(await s.Owner.GetAsync($"/v1/robots/{s.Robot}/app-storage"));
+        Assert.Equal("deleted",listing["volumes"]!.AsArray().Single(x=>x!["id"]!.ToString()==volumeId.ToString())!["state"]!.ToString());
     }
 
     [Fact]

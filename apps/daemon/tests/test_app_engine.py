@@ -1,3 +1,4 @@
+import asyncio
 import json
 import threading
 import uuid
@@ -18,6 +19,7 @@ def uid():
 class FakeEngine:
     def __init__(self):
         self.containers = {}
+        self.volumes = {}
         self.calls = []
         self.fail = None
 
@@ -58,6 +60,25 @@ class FakeEngine:
 
     def request(self, method, path, **kwargs):
         self.calls.append((method, path, kwargs))
+        if path == "/volumes/create":
+            volume = {**kwargs["json"]}
+            self.volumes[volume["Name"]] = volume
+            return httpx.Response(201, json=volume)
+        if path.startswith("/volumes/"):
+            name = path.split("/", 2)[2]
+            volume = self.volumes.get(name)
+            if method == "GET":
+                return None if volume is None else httpx.Response(200, json=volume)
+            if method == "DELETE":
+                if any(mount.get("Source") == name for container in self.containers.values()
+                       for mount in container["HostConfig"].get("Mounts", [])):
+                    raise app_engine.EngineError("execution_conflict")
+                self.volumes.pop(name, None)
+                return httpx.Response(204)
+        if path == "/system/df":
+            return httpx.Response(200, json={"Volumes": [
+                {"Name": name, "UsageData": {"Size": 0}} for name in self.volumes
+            ]})
         if path == "/containers/create":
             body = kwargs["json"]
             c = {
@@ -102,6 +123,13 @@ def setup(tmp_path, request):
     migrate(db)
     robot, ns, installation, run, operation = [uid() for _ in range(5)]
     image = "registry.example.com/apps/check@sha256:" + "a" * 64
+    options = getattr(request, "param", {})
+    snapshot = {"image": image, "configuration": {"sample_count": 2},
+                "configuration_environment": {"SAMPLE_COUNT": "2", "APP_READY": "false"},
+                "endpoints": ([{"name": "dashboard", "port": 7860, "protocol": "http"}]
+                              if options is True or isinstance(options, dict) and options.get("endpoints") else [])}
+    if isinstance(options, dict) and options.get("storage"):
+        snapshot["storage"] = options["storage"]
     with connect(db) as c:
         c.execute(
             "INSERT INTO device_identity VALUES (1,?,?,?,?)",
@@ -130,7 +158,7 @@ def setup(tmp_path, request):
                 uid(),
                 image,
                 uid(),
-                json.dumps({"image": image, "configuration": {"sample_count": 2}, "configuration_environment": {"SAMPLE_COUNT": "2", "APP_READY": "false"}, "endpoints": ([{"name": "dashboard", "port": 7860, "protocol": "http"}] if getattr(request, "param", False) else [])}),
+                json.dumps(snapshot),
                 "2026-11-23T12:00:00Z",
                 "2026-11-23T12:00:00Z",
             ),
@@ -254,6 +282,102 @@ def test_create_injects_only_the_frozen_configuration_environment(setup):
     assert "APP_READY=false" in env
     assert "PATH=anything" not in env
     assert "RINGFOUR_APP_CONFIG=false" not in env
+
+
+@pytest.mark.parametrize("setup", [{"storage": {"persistent": True, "shared": [
+    {"name": "models", "access": "read-only"},
+    {"name": "inventory", "access": "read-write"},
+]}}], indirect=True)
+def test_private_and_shared_storage_mounts_survive_runs_and_reject_tampering(setup):
+    executor, engine, run = setup
+    from ringfour_daemon import app_storage
+
+    with connect(executor.settings.db_path) as conn:
+        installation = conn.execute("SELECT installation_id FROM app_runs WHERE run_id=?", (run,)).fetchone()[0]
+    created = executor.create(run)
+    container = engine.container(created["container_id"])
+    mounts = {mount["Target"]: mount for mount in container["HostConfig"]["Mounts"]}
+    assert set(mounts) == {"/data", "/shared/models", "/shared/inventory"}
+    assert mounts["/data"]["ReadOnly"] is False
+    assert mounts["/shared/models"]["ReadOnly"] is True
+    assert mounts["/shared/inventory"]["ReadOnly"] is False
+    assert container["HostConfig"]["GroupAdd"] == [str(app_storage.GROUP_ID)]
+    assert all(value["Driver"] == "local" for value in engine.volumes.values())
+    assert executor.start(run)["state"] == "running"
+    assert sum(path.endswith("/archive") for method, path, _ in engine.calls if method == "PUT") == 3
+    mounts["/shared/models"]["ReadOnly"] = False
+    with pytest.raises(app_engine.EngineError, match="ownership_conflict"):
+        executor.reconcile(run)
+    mounts["/shared/models"]["ReadOnly"] = True
+    private = mounts["/data"]["Source"]
+    engine.volumes[private]["Labels"]["eu.ringfour.installation-id"] = uid()
+    with pytest.raises(app_engine.EngineError, match="ownership_conflict"):
+        executor.reconcile(run)
+    engine.volumes[private]["Labels"]["eu.ringfour.installation-id"] = installation
+    executor.stop(run)
+    executor.remove(run)
+    assert private in engine.volumes
+
+
+def test_storage_volume_identity_is_namespaced(setup):
+    executor, engine, run = setup
+    from ringfour_daemon import app_storage
+
+    first = app_storage.ensure_volume(executor, "shared", "models")
+    assert first in engine.volumes
+    labels = engine.volumes[first]["Labels"]
+    assert labels["eu.ringfour.robot-id"] == executor.identity["robot_id"]
+    assert labels["eu.ringfour.deployment-namespace"] == executor.identity["deployment_namespace"]
+    with pytest.raises(app_engine.EngineError, match="ownership_conflict"):
+        app_storage.ensure_volume(executor, "shared", "../models")
+    with pytest.raises(app_engine.EngineError, match="ownership_conflict"):
+        app_storage.ensure_volume(executor, "private", run, uid())
+
+
+def test_storage_report_retries_same_durable_body_after_network_failure(setup):
+    from ringfour_daemon import app_storage
+
+    executor, engine, _ = setup
+    robot = executor.identity["robot_id"]
+    namespace = executor.identity["deployment_namespace"]
+    volume_id = uid()
+    seen = []
+
+    def handler(request):
+        if request.method == "GET":
+            seen.append("work")
+            return httpx.Response(200, json={
+                "robot_id": robot, "deployment_namespace": namespace,
+                "volumes": [{"id": volume_id, "scope": "shared", "name": "models",
+                             "installation_id": None, "state": "pending"}],
+            })
+        report = json.loads(request.content)
+        seen.append(report)
+        if len([item for item in seen if isinstance(item, dict)]) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json={
+            "report_id": report["report_id"], "report_sequence": report["report_sequence"],
+            "received_at": report["observed_at"],
+        })
+
+    async def verify():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://platform") as client:
+            app_storage._next_sync = 0
+            with pytest.raises(httpx.HTTPStatusError):
+                await app_storage.sync(executor.settings, executor, client)
+            with connect(executor.settings.db_path) as conn:
+                assert conn.execute("SELECT COUNT(*) FROM app_storage_outbox WHERE acknowledged_at IS NULL").fetchone()[0] == 1
+            app_storage._next_sync = 0
+            await app_storage.sync(executor.settings, executor, client)
+
+    asyncio.run(verify())
+    assert seen[0] == "work"
+    assert seen[1] == seen[2]
+    assert len(seen) == 3
+    assert seen[1]["volumes"][0]["state"] == "available"
+    assert any("models" in name for name in engine.volumes)
+    with connect(executor.settings.db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM app_storage_outbox WHERE acknowledged_at IS NOT NULL").fetchone()[0] == 1
 
 
 def test_real_http_protocol_platform_and_pull_error_stream(tmp_path):

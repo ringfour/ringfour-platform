@@ -298,6 +298,8 @@ class Executor:
             raise EngineError("ownership_conflict")
         if row["container_id"] is not None and row["container_id"] != container["Id"]:
             raise EngineError("ownership_conflict")
+        from . import app_storage
+        app_storage.verify_mounts(self, row, container)
 
     def phase(self, run_id, phase):
         with closing(connect(self.settings.db_path)) as conn, conn:
@@ -440,6 +442,12 @@ class Executor:
                 body["HostConfig"]["PortBindings"] = bindings
             if self.settings.app_runtime_url:
                 body["HostConfig"]["Mounts"] = [app_runtime.volume(self, row)]
+            from . import app_storage
+            storage_mounts = app_storage.mounts(self, row)
+            if storage_mounts:
+                body["HostConfig"].setdefault("Mounts", []).extend(storage_mounts)
+                if json.loads(row["snapshot_json"])["storage"]["shared"]:
+                    body["HostConfig"]["GroupAdd"] = [str(app_storage.GROUP_ID)]
             self.fence()
             try:
                 self.engine.request(
@@ -580,6 +588,10 @@ class Executor:
             from .app_runtime import directory
             user = self.engine.image(snapshot["image"])["Config"]["User"]
             directory(self, row, user)
+        if snapshot.get("storage"):
+            from . import app_storage
+            user = self.engine.image(snapshot["image"])["Config"]["User"]
+            app_storage.prepare(self, row, user)
         self.phase(
             run_id, "start"
         )  # Ambiguous HTTP replies can never cause a second start.

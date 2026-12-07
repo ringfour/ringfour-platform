@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.ringfour.dev/apps/v2/storage.schema.json",
+  "title": "Robot-local App storage",
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    "create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": { "name": { "$ref": "#/$defs/name" } }
+    },
+    "grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision_id", "access"],
+      "properties": {
+        "revision_id": { "$ref": "https://contracts.ringfour.dev/apps/v1/api.schema.json#/$defs/uuid" },
+        "access": { "enum": ["read-only", "read-write"] }
+      }
+    },
+    "device_work": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["robot_id", "deployment_namespace", "volumes"],
+      "properties": {
+        "robot_id": { "$ref": "https://contracts.ringfour.dev/apps/v1/api.schema.json#/$defs/uuid" },
+        "deployment_namespace": { "$ref": "https://contracts.ringfour.dev/apps/v1/api.schema.json#/$defs/uuid" },
+        "volumes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "scope", "name", "installation_id", "state"],
+            "properties": {
+              "id": { "$ref": "https://contracts.ringfour.dev/apps/v1/api.schema.json#/$defs/uuid" },
+              "scope": { "enum": ["private", "shared"] },
+              "name": { "type": "string", "minLength": 1, "maxLength": 36, "pattern": "^[a-z0-9-]+$" },
+              "installation_id": {
+                "anyOf": [
+                  { "$ref": "https://contracts.ringfour.dev/apps/v1/api.schema.json#/$defs/uuid" },
+                  { "type": "null" }
+                ]
+              },
+              "state": { "enum": ["pending", "available", "error", "deleting"] }
+            }
+          }
+        }
+      }
+    },
+    "device_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deployment_namespace", "report_id", "report_sequence", "observed_at", "free_bytes", "volumes"],
+      "properties": {
+        "deployment_namespace": { "$ref": "https://contracts.ringfour.dev/apps/v1/api.schema.json#/$defs/uuid" },
+        "report_id": { "$ref": "https://contracts.ringfour.dev/apps/v1/api.schema.json#/$defs/uuid" },
+        "report_sequence": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "observed_at": { "$ref": "https://contracts.ringfour.dev/apps/v1/api.schema.json#/$defs/timestamp" },
+        "free_bytes": { "type": ["integer", "null"], "minimum": 0 },
+        "volumes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["volume_id", "state", "usage_bytes"],
+            "properties": {
+              "volume_id": { "$ref": "https://contracts.ringfour.dev/apps/v1/api.schema.json#/$defs/uuid" },
+              "state": { "enum": ["available", "deleted", "error"] },
+              "usage_bytes": { "type": ["integer", "null"], "minimum": 0 },
+              "error_code": { "enum": ["ownership_conflict", "storage_unavailable", "execution_conflict"] }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "state": { "const": "error" } }, "required": ["state"] },
+                "then": { "required": ["error_code"] }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

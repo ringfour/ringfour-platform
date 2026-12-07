@@ -33,6 +33,8 @@ export function validateManifest(manifest) {
   const endpoints = manifest.endpoints ?? [];
   if (new Set(endpoints.map(item => item.name)).size !== endpoints.length ||
       new Set(endpoints.map(item => item.port)).size !== endpoints.length) fail("duplicate_endpoint");
+  const shared = manifest.storage?.shared ?? [];
+  if (new Set(shared.map(item => item.name)).size !== shared.length) fail("duplicate_storage_name");
   const required = new Set(manifest.capabilities.required.map(canonicalJson));
   if (manifest.capabilities.optional.some(p => required.has(canonicalJson(p)))) fail("overlapping_capability");
   const config = manifest.configuration.schema;

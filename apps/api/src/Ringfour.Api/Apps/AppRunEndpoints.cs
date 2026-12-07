@@ -47,6 +47,7 @@ public static class AppRunEndpoints
                 var revision = await db.AppRevisions.SingleAsync(x => x.Id == Guid.Parse(binding["revision_id"]!.GetValue<string>()), ct);
                 var configuration = await db.AppConfigurationRevisions.SingleAsync(x => x.Id == Guid.Parse(binding["configuration_revision_id"]!.GetValue<string>()) && x.InstallationId == id, ct);
                 var manifest = AppManifest.Validate(revision.Manifest);
+                var storage = await AppStorageEndpoints.Snapshot(db, current, revision, manifest, inventory, user.Id, ct);
                 if (manifest["schema_version"]!.GetValue<int>() == 2 && !inventory.ManifestV2Supported)
                     throw ApiException.Conflict("daemon_upgrade_required", "The current Daemon session does not support App manifest v2.");
                 JsonNode? runtimeSettingsValues = null;
@@ -87,6 +88,7 @@ public static class AppRunEndpoints
                     ["initial_settings_application_id"] = initialSettingsApplicationId?.ToString(),
                     ["endpoints"] = current.LanEnabled ? (manifest["endpoints"]?.DeepClone() ?? new JsonArray()) : new JsonArray(),
                     ["image"] = binding["image"]!.DeepClone() };
+                if (storage is not null) snapshot["storage"] = storage;
                 if (development is not null) snapshot["development"] = development;
                 run = new AppRun { Id = Guid.NewGuid(), OrganizationId = robot.OrganizationId, RobotId = robot.Id, InstallationId = id, StartOperationId = operation.Id,
                     Snapshot = snapshot.ToJsonString(), RequestedByUserId = user.Id, RequestedAt = now };

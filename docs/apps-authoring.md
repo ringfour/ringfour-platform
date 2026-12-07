@@ -165,9 +165,45 @@ See [App runtime](apps-runtime.md) and the
 acknowledgement and helper usage.
 
 Published artifacts are immutable outputs, limited to 16 files and 16 MiB per
-file. The per-run artifact directory is a publication source,
-not persistent App working storage: caches, databases and downloaded models do
-not survive as an installation disk.
+file. The per-run artifact directory is a publication source. Use persistent
+storage for working files that must survive a run.
+
+## Robot-local storage
+
+In a v2 `app.yaml`, request private storage and named shared volumes:
+
+```yaml
+storage:
+  persistent: true
+  shared:
+    - name: models
+      access: read-only
+    - name: object-inventory
+      access: read-write
+```
+
+`persistent: true` mounts a private, read-write volume at `/data`. Its data
+belongs to this installation on this robot and remains after uninstall. A new
+installation does not inherit it. Omit `storage` to keep the existing stateless
+behavior. A v2 App can request up to eight shared volumes. Names are unique,
+lowercase, at most 32 characters, and contain letters, digits and internal
+hyphens. The App sees each shared volume at `/shared/<name>`. Shared volumes
+stay on one robot and are not synchronized across robots.
+
+A declaration does not approve access. In Studio, open the robot installation,
+create each requested shared volume, then select **Approve access** for the
+installed release. Approval binds the installation, exact release, name and
+read-only or read-write mode. A changed release needs its own approval. Missing
+or revoked access prevents a start. Stop the App before revoking a grant.
+Docker enforces a read-only mount for `read-only` access. Do not rely on file
+permissions alone to protect data from a read-write App.
+
+The robot's **App storage** section reports volumes and permits deletion after
+all grants are revoked and the robot has no active App run. Deletion permanently
+removes the data. Usage and free disk show **Unavailable** when the Daemon
+cannot measure them, and mark old measurements as stale. Disk-full errors do
+not remove stored data. Apps own their storage format across upgrades and
+rollbacks; Ringfour does not migrate files.
 
 ### Publish to the managed App registry
 

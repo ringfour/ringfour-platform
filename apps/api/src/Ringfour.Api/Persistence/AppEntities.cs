@@ -69,6 +69,45 @@ public sealed class AppInstallation
     public DateTimeOffset? RemovedAt { get; set; }
 }
 
+public sealed class AppStorageVolume
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid RobotId { get; set; }
+    public Guid DeploymentNamespace { get; set; }
+    public Guid? InstallationId { get; set; }
+    public string Scope { get; set; } = null!;
+    public string Name { get; set; } = null!;
+    public string State { get; set; } = "pending";
+    public string? ErrorCode { get; set; }
+    public Guid CreatedByUserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
+    public long? UsageBytes { get; set; }
+    public DateTimeOffset? MeasuredAt { get; set; }
+}
+
+public sealed class AppStorageGrant
+{
+    public Guid Id { get; set; }
+    public Guid VolumeId { get; set; }
+    public Guid InstallationId { get; set; }
+    public Guid RevisionId { get; set; }
+    public string Access { get; set; } = null!;
+    public Guid ApprovedByUserId { get; set; }
+    public DateTimeOffset ApprovedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}
+
+public sealed class AppStorageDiskObservation
+{
+    public Guid RobotId { get; set; }
+    public Guid DeploymentNamespace { get; set; }
+    public long? FreeBytes { get; set; }
+    public long ReportSequence { get; set; }
+    public DateTimeOffset ObservedAt { get; set; }
+}
+
 public sealed class AppSettingsRevision
 {
     public Guid Id { get; set; }

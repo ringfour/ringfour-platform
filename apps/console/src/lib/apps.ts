@@ -32,6 +32,10 @@ export type PublishedEndpoint = AppEndpoint & {
 };
 export type AppManifest = {
   endpoints?: AppEndpoint[];
+  storage?: {
+    persistent?: boolean;
+    shared?: { name: string; access: "read-only" | "read-write" }[];
+  };
   app_key: string;
   release: string;
   display: { name: string; description: string };

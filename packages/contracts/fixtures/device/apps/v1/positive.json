@@ -12,6 +12,7 @@
       "supports_app_runs": false,
       "supports_manifest_v2": false,
       "supports_live_settings": false,
+      "supports_app_storage": false,
       "supports_app_uninstall": false
     }
   },
@@ -125,6 +126,7 @@
       },
       "supports_manifest_v2": true,
       "supports_live_settings": false,
+      "supports_app_storage": false,
       "supports_app_uninstall": true
     }
   },
@@ -180,6 +182,7 @@
       },
       "supports_manifest_v2": null,
       "supports_live_settings": null,
+      "supports_app_storage": null,
       "supports_app_uninstall": null
     }
   },
@@ -236,6 +239,7 @@
       },
       "supports_manifest_v2": true,
       "supports_live_settings": false,
+      "supports_app_storage": false,
       "supports_app_uninstall": true
     }
   },
@@ -255,6 +259,7 @@
       "inventory": null,
       "supports_manifest_v2": null,
       "supports_live_settings": null,
+      "supports_app_storage": null,
       "supports_app_uninstall": null
     }
   },

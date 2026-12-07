@@ -50,6 +50,9 @@ public static class AppInventoryEndpoints
             throw ApiException.InvalidInput("App uninstall support requires installation support.");
         var manifestV2Support = body["supports_manifest_v2"]?.GetValue<bool>() ?? false;
         var liveSettingsSupport = body["supports_live_settings"]?.GetValue<bool>() ?? false;
+        var storageSupport = body["supports_app_storage"]?.GetValue<bool>() ?? false;
+        if (storageSupport && (!installationSupport || !runSupport || !manifestV2Support))
+            throw ApiException.InvalidInput("App storage support requires installation, run and v2 manifest support.");
         var fence = manager.AppSessionFence(robot.Id);
         await fence.WaitAsync(ct);
         try
@@ -60,7 +63,7 @@ public static class AppInventoryEndpoints
             var row = await db.RobotAppInventories.SingleOrDefaultAsync(x => x.RobotId == robot.Id, ct);
             if (row is not null && row.DeploymentNamespace != ns)
                 throw ApiException.Conflict("ownership_conflict", "Enrollment is already bound to a deployment namespace.");
-            if (row?.SessionId == sessionId && (!JsonNode.DeepEquals(JsonNode.Parse(row.OfferedVersions), JsonNode.Parse(versions)) || row.InstallationsSupported != installationSupport || row.UninstallSupported != uninstallSupport || row.RunsSupported != runSupport || row.ManifestV2Supported != manifestV2Support || row.LiveSettingsSupported != liveSettingsSupport))
+            if (row?.SessionId == sessionId && (!JsonNode.DeepEquals(JsonNode.Parse(row.OfferedVersions), JsonNode.Parse(versions)) || row.InstallationsSupported != installationSupport || row.UninstallSupported != uninstallSupport || row.RunsSupported != runSupport || row.ManifestV2Supported != manifestV2Support || row.LiveSettingsSupported != liveSettingsSupport || row.StorageSupported != storageSupport))
                 throw ApiException.Conflict("ownership_conflict", "Negotiation offers changed within this session.");
             if (row is null)
             {
@@ -72,6 +75,7 @@ public static class AppInventoryEndpoints
                 row.SessionId = sessionId; row.NegotiatedAt = DateTimeOffset.UtcNow;
                 row.OfferedVersions = versions; row.Supported = offers.Contains(1L); row.InstallationsSupported = installationSupport; row.UninstallSupported = uninstallSupport; row.RunsSupported = runSupport;
                 row.ManifestV2Supported = manifestV2Support; row.LiveSettingsSupported = liveSettingsSupport;
+                row.StorageSupported = storageSupport;
             }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
@@ -150,6 +154,7 @@ public static class AppInventoryEndpoints
             ["support"] = negotiated ? row!.Supported ? "supported" : "upgrade_required" : "not_negotiated",
             ["supports_manifest_v2"] = negotiated ? row!.ManifestV2Supported : null,
             ["supports_live_settings"] = negotiated ? row!.LiveSettingsSupported : null,
+            ["supports_app_storage"] = negotiated ? row!.StorageSupported : null,
             ["supports_app_uninstall"] = negotiated ? row!.UninstallSupported : null,
             ["negotiated_at"] = row is null ? null : AppProtocol.Timestamp(row.NegotiatedAt),
             ["deployment_namespace"] = row?.DeploymentNamespace.ToString(), ["report_sequence"] = row?.ReportSequence ?? 0,

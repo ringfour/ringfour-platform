@@ -14,7 +14,7 @@ public static class AppProtocol
     private static readonly Lazy<IReadOnlyDictionary<string, JsonSchema>> Schemas = new(() =>
     {
         var options = new BuildOptions { SchemaRegistry = new SchemaRegistry() };
-        foreach (var file in new[] { "apps/development/protocol.schema.json", "apps/v1/manifest.schema.json", "apps/v2/manifest.schema.json", "apps/v2/authoring.schema.json", "apps/v2/settings.schema.json", "artifacts/v3/app-artifact-page.schema.json", "errors/v2/app-error.schema.json", "apps/v1/api.schema.json", "apps/v1/requests.schema.json", "device/apps/v1/protocol.schema.json" })
+        foreach (var file in new[] { "apps/development/protocol.schema.json", "apps/v1/manifest.schema.json", "apps/v2/manifest.schema.json", "apps/v2/authoring.schema.json", "apps/v2/settings.schema.json", "apps/v2/storage.schema.json", "artifacts/v3/app-artifact-page.schema.json", "errors/v2/app-error.schema.json", "apps/v1/api.schema.json", "apps/v1/requests.schema.json", "device/apps/v1/protocol.schema.json" })
             JsonSchema.FromText(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "contracts/schemas", file)), options);
         var schemas = new[] { "negotiation_request", "inventory_report", "robot_app_status", "compatibility", "observations", "apply_command", "uninstall_command", "start_command", "stop_command" }.ToDictionary(
             definition => definition,
@@ -24,6 +24,8 @@ public static class AppProtocol
             schemas["request_" + definition] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/apps/v1/requests.schema.json#/$defs/" + definition + "\"}", options);
         schemas["lan_endpoint_policy"] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/apps/v1/requests.schema.json#/$defs/lan_endpoint_policy\"}", options);
         schemas["settings_write"] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/apps/v2/settings.schema.json#/$defs/settings_write\"}", options);
+        foreach (var definition in new[] { "create", "grant", "device_report" })
+            schemas["storage_" + definition] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/apps/v2/storage.schema.json#/$defs/" + definition + "\"}", options);
         foreach (var definition in new[] { "revision", "application", "settings_state", "saved_for_next_start", "pending_application" })
             schemas["settings_" + definition] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/apps/v2/settings.schema.json#/$defs/" + definition + "\"}", options);
         schemas["settings_apply_command"] = JsonSchema.FromText("{\"$ref\":\"https://contracts.ringfour.dev/device/apps/v1/protocol.schema.json#/$defs/settings_apply_command\"}", options);
