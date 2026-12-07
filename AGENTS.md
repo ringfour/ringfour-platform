@@ -17,3 +17,7 @@ Use Auth0 JWT Bearer with RS256 and audience `https://api.ringfour.eu`; CLI uses
 Preserve mandatory Auth0 and hosted-first architecture. Infrastructure owns Daemon and Agent containers. Only the authorized Daemon may manage App workloads for its enrolled robot through an operator-provided engine socket. That socket grants engine authority; containers sharing an engine trust its administrators. Never mount the socket into an App, Runner or server. App deployment settings are owner-controlled; manifests cannot supply mounts, privileges, devices, networks, commands or entrypoint overrides. The fixed Runner, mission/script clients and managed UI are retired. The Agent retains ROS and safety ownership. Do not add authentication bypasses for the internal Console. Local test signing keys are test-only and must be rejected by hosted configuration.
 
 Update all affected consumers and tests when a contract changes. Avoid unrelated refactors. Trusted-code execution is the v0.1 assumption; do not describe virtual environments as a security sandbox.
+
+## Documentation
+
+For documentation changes or sweeps, read [agents/documentation.md](agents/documentation.md).
