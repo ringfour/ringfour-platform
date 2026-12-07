@@ -3,6 +3,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from ringfour_daemon import __version__
 from ringfour_daemon.config import Settings
 from ringfour_daemon.db import migrate
 from ringfour_daemon.main import create_app
@@ -25,7 +26,7 @@ def test_liveness_reports_ok_without_dependencies(tmp_path):
     client = make_client(tmp_path, runner_handler=lambda r: httpx.Response(503))
     response = client.get("/health/live")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "1.0.0"}
+    assert response.json() == {"status": "ok", "version": __version__}
 
 
 def test_startup_fails_when_sqlite_directory_is_unusable(tmp_path):
