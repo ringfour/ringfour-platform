@@ -7,11 +7,14 @@ On a robot with a trusted LAN address and firewall policy configured:
 
 1. Install a v2 Camera Bot release declaring its HTTP UI port. Confirm its
    installation is disabled by default and that Docker publishes no App port.
-2. Set `RINGFOUR_APP_LAN_ADDRESS` to the robot's LAN IP, reload the Daemon as
-   an operator action, enable publishing in Studio, and start the App.
-3. From another trusted LAN device, open Studio's observed URL and verify the
-   HTTP UI and WebSocket upgrades. Confirm the host port shown is Docker's
-   allocated port and that no undeclared port or wildcard bind is present.
+2. Enable publishing in Studio and start the App with the Daemon’s default
+   address. Confirm Docker binds the declared port on `0.0.0.0` and Studio
+   displays the allocated host port.
+3. From another trusted LAN device, open the robot’s IP address with that
+   port and verify HTTP and WebSocket access. Repeat with
+   `RINGFOUR_APP_LAN_ADDRESS` set to the robot’s LAN IP. Confirm Studio provides
+   a URL and Docker restricts the binding to that IP. Confirm Docker publishes
+   only declared ports.
 4. Stop the App and verify the URL is no longer reachable. Repeat after an App
    failure, Daemon restart, API outage/reconnect, and robot LAN address change.
 5. Verify the robot firewall, including Docker forwarding rules, blocks clients

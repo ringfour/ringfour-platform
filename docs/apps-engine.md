@@ -58,13 +58,13 @@ has no active run and only for an installed release with declarations. Installin
 a different release clears the approval. The start snapshot freezes the approved
 declarations.
 
-Set `RINGFOUR_APP_LAN_ADDRESS` to one explicit robot LAN IP address before
-starting an opted-in App. The Daemon refuses publication without it. For the
-virtual stack, set the value in `../ringfour-virtual/.env`; its
-`compose.yaml` passes it to the Daemon. The Platform server's `.env` does not
-configure the robot Daemon. Docker publishes only declared `port/tcp` keys on
-that IP with an allocated host port;
-reconciliation checks the binding and reports the allocated port. Address
+Docker binds approved ports on all IPv4 interfaces (`0.0.0.0`) by default.
+Set `RINGFOUR_APP_LAN_ADDRESS` on the Daemon to restrict publishing to a
+specific interface address. For the virtual stack, set the override in
+`../ringfour-virtual/.env`.
+Docker allocates a host port for each approved `port/tcp` binding. Studio
+shows that port and, for a wildcard binding, prompts you to use the robot’s
+IP address. A specific binding address appears as a URL. An address override
 changes stop an active endpoint run and clear its observation. No host networking,
 router configuration, remote tunnel, or TLS is provided. The operator must
 restrict access with robot network and Docker forwarding firewall rules. Anyone

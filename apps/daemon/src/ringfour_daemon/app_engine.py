@@ -345,8 +345,6 @@ class Executor:
             or image["Config"].get("WorkingDir") != "/workspace"
         ):
             raise EngineError("revision_unavailable")
-        if snapshot.get("endpoints") and not self.settings.app_lan_address:
-            raise EngineError("lan_address_unavailable")
         network = self.engine.network()
         name = "rf-" + row["robot_id"] + "-" + run_id
         with closing(connect(self.settings.db_path)) as conn, conn:

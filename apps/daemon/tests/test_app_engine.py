@@ -508,17 +508,20 @@ def test_development_snapshot_requires_a_development_image_before_creating_conta
 
 
 @pytest.mark.parametrize("setup", [True], indirect=True)
-def test_declared_lan_endpoint_uses_allocated_port_and_survives_recovery(setup):
+@pytest.mark.parametrize("address", [None, "192.168.1.42"])
+def test_declared_lan_endpoint_uses_allocated_port_and_survives_recovery(setup, address):
     executor, engine, run = setup
-    executor.settings = replace(executor.settings, app_lan_address="192.168.1.42")
+    if address is not None:
+        executor.settings = replace(executor.settings, app_lan_address=address)
+    expected_address = address or "0.0.0.0"
     row = executor.start(run)
     create = next(call[2]["json"] for call in engine.calls if call[1] == "/containers/create")
     assert create["ExposedPorts"] == {"7860/tcp": {}}
-    assert create["HostConfig"]["PortBindings"] == {"7860/tcp": [{"HostIp": "192.168.1.42", "HostPort": ""}]}
+    assert create["HostConfig"]["PortBindings"] == {"7860/tcp": [{"HostIp": expected_address, "HostPort": ""}]}
     with connect(executor.settings.db_path) as conn:
         endpoints = json.loads(conn.execute("SELECT endpoints_json FROM app_runs WHERE run_id=?", (run,)).fetchone()[0])
     assert endpoints[0]["host_port"] == 32781
-    assert endpoints[0]["host_ip"] == "192.168.1.42"
+    assert endpoints[0]["host_ip"] == expected_address
     replacement = app_engine.Executor(executor.settings, engine)
     replacement.lock = executor.lock
     replacement.identity = executor.identity
@@ -532,13 +535,6 @@ def test_declared_lan_endpoint_uses_allocated_port_and_survives_recovery(setup):
     with connect(executor.settings.db_path) as conn:
         assert conn.execute("SELECT endpoints_json FROM app_runs WHERE run_id=?", (run,)).fetchone()[0] == "[]"
 
-
-@pytest.mark.parametrize("setup", [True], indirect=True)
-def test_lan_endpoint_requires_owner_configured_address(setup):
-    executor, engine, run = setup
-    with pytest.raises(app_engine.EngineError, match="lan_address_unavailable"):
-        executor.create(run)
-    assert not engine.containers
 
 @pytest.mark.parametrize("setup", [True], indirect=True)
 def test_lan_address_change_stops_old_binding(setup):

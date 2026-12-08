@@ -26,6 +26,14 @@ from .db import connect
 
 logger = logging.getLogger(__name__)
 
+LAN_FAILURE_MESSAGES = {
+    "lan_address_unavailable": (
+        "App start refused: LAN address unavailable. Set "
+        "RINGFOUR_APP_LAN_ADDRESS on the Daemon or disable LAN publishing."
+    ),
+    "endpoint_publish_failed": "App start failed: Docker could not publish the LAN endpoints.",
+}
+
 
 def begin(settings, executor, operation):
     command = app_validation.validate(operation.payload, "device", "start_command")
@@ -200,6 +208,12 @@ def publish(settings, executor, run_id):
         observation["failure"] = (
             None if row["failure_json"] is None else json.loads(row["failure_json"])
         )
+        failure = observation["failure"]
+        if failure and (message := LAN_FAILURE_MESSAGES.get(failure["code"])):
+            # Translate when reporting so failures already persisted can be replayed.
+            observation["failure"] = {
+                **failure, "code": "execution_failed", "message": message,
+            }
         if row["state"] == "running":
             observation["endpoints"] = json.loads(row["endpoints_json"])
         else:
@@ -427,7 +441,13 @@ async def tick(settings, executor, headers):
                 r[0] for r in conn.execute("SELECT run_id FROM app_runs").fetchall()
             ]
         for run_id in runs:
-            await asyncio.to_thread(publish, settings, executor, run_id)
+            try:
+                await asyncio.to_thread(publish, settings, executor, run_id)
+            except ValidationError:
+                logger.warning(
+                    "App run %s observation failed schema validation; retaining local state.",
+                    run_id,
+                )
         await app_installations.deliver(settings, client)
 
 

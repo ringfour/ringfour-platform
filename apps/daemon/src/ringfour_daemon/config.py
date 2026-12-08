@@ -27,7 +27,7 @@ class Settings:
     apps_enabled: bool = True
     engine_socket: str = "/var/run/docker.sock"
     app_network: str | None = None
-    app_lan_address: str | None = None
+    app_lan_address: str = "0.0.0.0"
     app_runtime_url: str | None = None
     app_memory_bytes: int = 268435456
     app_nano_cpus: int = 1000000000
@@ -43,10 +43,9 @@ class Settings:
                 raise ValueError("App runtime URL must be an owner-configured HTTP(S) origin")
         if self.apps_enabled and (self.app_memory_bytes < 16777216 or self.app_nano_cpus <= 0 or not self.engine_socket.startswith("/")):
             raise ValueError("App engine requires an absolute socket path and positive resource limits")
-        if self.app_lan_address:
-            address = ipaddress.ip_address(self.app_lan_address)
-            if address.is_unspecified or address.is_loopback or address.is_multicast or address.is_link_local:
-                raise ValueError("App LAN address must be a specific routable interface address")
+        address = ipaddress.ip_address(self.app_lan_address)
+        if address == ipaddress.IPv6Address("::") or address.is_loopback or address.is_multicast or address.is_link_local:
+            raise ValueError("App LAN address must be 0.0.0.0 or a specific routable interface address")
 
     @staticmethod
     def from_env() -> "Settings":
@@ -57,7 +56,7 @@ class Settings:
             apps_enabled=os.environ.get("RINGFOUR_APPS_ENABLED", "true").lower() == "true",
             engine_socket=os.environ.get("RINGFOUR_ENGINE_SOCKET", "/var/run/docker.sock"),
             app_network=os.environ.get("RINGFOUR_APP_NETWORK") or None,
-            app_lan_address=os.environ.get("RINGFOUR_APP_LAN_ADDRESS") or None,
+            app_lan_address=os.environ.get("RINGFOUR_APP_LAN_ADDRESS") or "0.0.0.0",
             app_runtime_url=os.environ.get("RINGFOUR_APP_RUNTIME_URL", "http://daemon:8081") or None,
             app_memory_bytes=int(os.environ.get("RINGFOUR_APP_MEMORY_BYTES", "268435456")),
             app_nano_cpus=int(os.environ.get("RINGFOUR_APP_NANO_CPUS", "1000000000")),

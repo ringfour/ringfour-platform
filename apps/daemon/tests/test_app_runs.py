@@ -157,6 +157,30 @@ def test_failed_process_has_a_contract_valid_terminal_report(setup):
     assert report["runs"][0]["ended_at"] == "2026-11-24T12:00:00.123456Z"
 
 
+@pytest.mark.parametrize(("code", "message"), [
+    ("lan_address_unavailable", "LAN address"),
+    ("endpoint_publish_failed", "Docker could not publish"),
+])
+def test_lan_failure_reports_failed_start_and_completes_stop(setup, code, message):
+    executor, engine, run = setup
+    operation(executor, run)
+    app_runs.fail(executor.settings, executor, run, code)
+    stop = operation(executor, run, "stop")
+    app_runs.stop(executor.settings, executor, stop)
+    app_runs.publish(executor.settings, executor, run)
+
+    (report,) = reports(executor)
+    failure = report["runs"][0]["failure"]
+    assert report["runs"][0]["state"] == "failed"
+    assert failure["code"] == "execution_failed"
+    assert message in failure["message"]
+    outcomes = {item["kind"]: item for item in report["operations"]}
+    assert outcomes["start"]["state"] == "failed"
+    assert outcomes["start"]["failure"] == failure
+    assert outcomes["stop"]["state"] == "succeeded"
+    assert not engine.calls
+
+
 @pytest.mark.parametrize(("outcome", "state"), [("applied", "succeeded"), ("rejected", "failed")])
 def test_settings_result_is_exact_run_bound_and_enters_durable_observation_outbox(setup, outcome, state):
     executor, _engine, run = setup

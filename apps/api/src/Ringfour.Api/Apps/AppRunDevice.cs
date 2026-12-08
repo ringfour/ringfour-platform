@@ -34,7 +34,7 @@ internal static class AppRunDevice
                     endpoint["protocol"]!.GetValue<string>() != "http" ||
                     endpoint["state"]!.GetValue<string>() != "published" ||
                     !IPAddress.TryParse(endpoint["host_ip"]?.GetValue<string>(), out var address) ||
-                    IPAddress.Any.Equals(address) || IPAddress.IPv6Any.Equals(address) || IPAddress.IsLoopback(address) ||
+                    IPAddress.IPv6Any.Equals(address) || IPAddress.IsLoopback(address) ||
                     DateTimeOffset.Parse(endpoint["observed_at"]!.GetValue<string>()) > observed)
                     throw Invalid();
             }

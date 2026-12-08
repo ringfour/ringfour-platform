@@ -131,8 +131,15 @@ export function AppLanEndpoints({
             observed.state === "published" &&
             !stale &&
             latest?.state === "running";
+          const wildcardPort =
+            published && observed?.host_ip === "0.0.0.0"
+              ? observed.host_port
+              : null;
           const address =
-            published && observed?.host_ip && observed.host_port
+            published &&
+            !wildcardPort &&
+            observed?.host_ip &&
+            observed.host_port
               ? `http://${observed.host_ip.includes(":") ? `[${observed.host_ip}]` : observed.host_ip}:${observed.host_port}`
               : "";
           const state = !installation.lan_enabled
@@ -166,6 +173,9 @@ export function AppLanEndpoints({
               <p className="break-all text-xs text-muted-foreground">
                 HTTP · container port {endpoint.port}
                 {address ? ` · ${address}` : ""}
+                {wildcardPort
+                  ? ` · Use your robot’s IP with port ${wildcardPort}`
+                  : ""}
               </p>
               {address && (
                 <div className="flex gap-2">
