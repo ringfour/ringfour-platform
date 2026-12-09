@@ -586,6 +586,21 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.NoContent,(await s.Device.PutAsync(artifact,new ByteArrayContent(bytes))).StatusCode);
         await Error(await s.Device.PutAsync(artifact,new ByteArrayContent("tampered"u8.ToArray())),400,"invalid_input");
         var summary=await Json(await s.Owner.GetAsync(runPath+$"/artifacts/{id}"));Assert.Equal("available",summary["state"]!.ToString());Assert.Equal(bytes,await s.Owner.GetByteArrayAsync(runPath+$"/artifacts/{id}/content"));
+        var largeBytes = new byte[32 * 1024 * 1024];
+        var largeHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(largeBytes));
+        var largeId = Guid.NewGuid();
+        var largeUrl = machinePath + $"/artifacts/{largeId}?path=model.bin&sha256={largeHash}&content_type=application/octet-stream";
+        Assert.Equal(HttpStatusCode.NoContent, (await s.Device.PutAsync(largeUrl, new ByteArrayContent(largeBytes))).StatusCode);
+        for (var index = 0; index < 15; index++)
+        {
+            var extra = machinePath + $"/artifacts/{Guid.NewGuid()}?path=output-{index}.bin&sha256={hash}&content_type=application/octet-stream";
+            Assert.Equal(HttpStatusCode.NoContent, (await s.Device.PutAsync(extra, new ByteArrayContent(bytes))).StatusCode);
+        }
+        var listed = await Json(await s.Owner.GetAsync(runPath + "/artifacts"));
+        Assert.Equal(17, listed["items"]!.AsArray().Count);
+        Assert.Contains(listed["items"]!.AsArray(), item =>
+            item!["artifact_id"]!.GetValue<string>() == largeId.ToString() &&
+            item["size"]!.GetValue<long>() == largeBytes.LongLength);
         using var stranger=s.Factory.CreateAuthenticatedClient("auth0|"+Guid.NewGuid());await Error(await stranger.GetAsync(runPath+$"/artifacts/{id}/content"),404,"not_found");
         var global=await Json(await s.Owner.GetAsync($"/v1/organizations/{s.Organization}/app-logbook"));var scoped=await Json(await s.Owner.GetAsync($"/v1/organizations/{s.Organization}/app-logbook?run_id={accepted["run_id"]}"));
         Assert.Contains(scoped["items"]!.AsArray(),x=>x!["type"]!.ToString()=="app.run.failed");Assert.All(scoped["items"]!.AsArray(),x=>Assert.Contains(global["items"]!.AsArray(),g=>g!["event_id"]!.ToString()==x!["event_id"]!.ToString()));

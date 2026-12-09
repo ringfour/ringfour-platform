@@ -25,7 +25,7 @@
         "installation_id": {"$ref": "#/$defs/uuid"},
         "robot_id": {"$ref": "#/$defs/uuid"},
         "path": {"type": "string", "minLength": 1, "maxLength": 240},
-        "size": {"type": "integer", "minimum": 0, "maximum": 16777216},
+        "size": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
         "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "content_type": {"enum": ["image/jpeg", "image/png", "application/octet-stream"]},
         "published_at": {"type": ["string", "null"], "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"}

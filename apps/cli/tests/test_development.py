@@ -12,28 +12,34 @@ from typer.testing import CliRunner
 from ringfour_cli.development_commands import Client, register, snapshot
 
 
+def source_bytes(path):
+    output = io.BytesIO()
+    snapshot(path, output)
+    return output.getvalue()
+
+
 def test_source_snapshot_is_stable_and_excludes_models_and_hidden_files(tmp_path):
     (tmp_path / "main.py").write_text('print("hello")')
     (tmp_path / ".env").write_text("SECRET")
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / "large.pt").write_bytes(b"model")
     (tmp_path / "weights.onnx").write_bytes(b"model")
-    first = snapshot(tmp_path)
-    assert first == snapshot(tmp_path)
+    first = source_bytes(tmp_path)
+    assert first == source_bytes(tmp_path)
     with zipfile.ZipFile(io.BytesIO(first)) as archive:
         assert archive.namelist() == ["main.py"]
     (tmp_path / "main.py").write_text('print("changed")')
-    assert snapshot(tmp_path) != first
+    assert source_bytes(tmp_path) != first
 
 
-def test_source_symlink_and_oversize_file_are_rejected(tmp_path):
+def test_source_rejects_symlinks_and_includes_large_files(tmp_path):
     (tmp_path / "main.py").symlink_to("/etc/passwd")
     with pytest.raises(ValueError):
-        snapshot(tmp_path)
+        source_bytes(tmp_path)
     (tmp_path / "main.py").unlink()
     (tmp_path / "main.py").write_bytes(b"x" * (8 * 1024 * 1024 + 1))
-    with pytest.raises(ValueError, match="8 MiB"):
-        snapshot(tmp_path)
+    with zipfile.ZipFile(io.BytesIO(source_bytes(tmp_path))) as archive:
+        assert archive.getinfo("main.py").file_size == 8 * 1024 * 1024 + 1
 
 
 def test_context_cannot_cross_platforms_and_never_stores_grants(tmp_path, monkeypatch):

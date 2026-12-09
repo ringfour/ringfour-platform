@@ -123,9 +123,8 @@ obtain source-write grants.
 
 Source sync omits hidden paths (.env/.git/.venv/.ringfour), __pycache__, model
 and weights directories, python-wheels, node_modules, build/dist and common
-model extensions. ZIP snapshots are limited to 16 MiB compressed / 32 MiB
-extracted, 1024 regular files and 8 MiB per file. Put large assets in the image
-instead. The CLI stores only API/robot/session/installation/run IDs and retry
+model extensions. The CLI and Daemon stage source ZIPs on disk. Put model
+weights in the image or App storage. The CLI stores only API/robot/session/installation/run IDs and retry
 metadata locally, never its raw five-minute LAN token. A broken connection can
 be retried with the same operation identity; source reporting may lag until the
 Platform returns. Wait for the hosted generation before restarting.

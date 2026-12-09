@@ -4,16 +4,16 @@ import asyncio
 import base64
 import hashlib
 import hmac
-import io
 import json
 import logging
 import os
 import re
 import shutil
 import stat
+import tempfile
 import uuid
 import zipfile
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
@@ -25,48 +25,33 @@ from .db import connect
 from .enrollment import load_identity
 
 logger = logging.getLogger(__name__)
-MAX_ARCHIVE = 16 * 1024 * 1024
-MAX_EXTRACTED = 32 * 1024 * 1024
-
-
 def stamp(value):
     return datetime.fromisoformat(value)
 
 
-def source_files(raw):
-    """Verify a complete snapshot without extracting untrusted paths."""
-    if len(raw) > MAX_ARCHIVE:
-        raise ValueError("Source archive exceeds 16 MiB")
-    files, total = {}, 0
-    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        if not 1 <= len(archive.infolist()) <= 1024:
-            raise ValueError("Source snapshot requires 1–1024 regular files")
-        for entry in archive.infolist():
-            path = PurePosixPath(entry.filename)
-            mode = entry.external_attr >> 16
-            if (
-                entry.is_dir()
-                or path.is_absolute()
-                or str(path) != entry.filename
-                or any(
-                    p in (".", "..", "__pycache__") or p.startswith(".")
-                    for p in path.parts
-                )
-                or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", entry.filename)
-                or entry.filename in files
-                or stat.S_IFMT(mode) not in (0, stat.S_IFREG)
-                or entry.file_size > 8 * 1024 * 1024
-                or entry.flag_bits & 1
-            ):
-                raise ValueError("Unsafe, duplicate or oversized source file")
-            total += entry.file_size
-            if total > MAX_EXTRACTED:
-                raise ValueError("Source snapshot exceeds 32 MiB extracted")
-            data = archive.read(entry)
-            if len(data) != entry.file_size:
-                raise ValueError("Incomplete source snapshot")
-            files[entry.filename] = data
-    return files
+def source_entries(archive):
+    """Validate metadata for a complete snapshot before reading any files."""
+    entries = {}
+    for entry in archive.infolist():
+        path = PurePosixPath(entry.filename)
+        mode = entry.external_attr >> 16
+        if (
+            entry.is_dir()
+            or path.is_absolute()
+            or str(path) != entry.filename
+            or any(p in (".", "..", "__pycache__") or p.startswith(".") for p in path.parts)
+            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", entry.filename)
+            or entry.filename in entries
+            or stat.S_IFMT(mode) not in (0, stat.S_IFREG)
+            or entry.flag_bits & 1
+        ):
+            raise ValueError("Unsafe or duplicate source file")
+        entries[entry.filename] = entry
+    if not entries:
+        raise ValueError("Source snapshot requires regular files")
+    if any(str(parent) in entries for name in entries for parent in PurePosixPath(name).parents):
+        raise ValueError("Source file and directory collide")
+    return entries
 
 
 def source_path(settings, session, generation):
@@ -134,10 +119,15 @@ def authorize(settings, session_id, authorization):
 
 
 def commit(settings, session_id, operation_id, base, digest, raw):
-    source_files(raw)
+    with zipfile.ZipFile(raw) as archive:
+        source_entries(archive)
+        if archive.testzip() is not None:
+            raise ValueError("Invalid source archive data")
+    raw.seek(0)
     session_body(settings, session_id)
-    if digest != "sha256:" + hashlib.sha256(raw).hexdigest():
+    if digest != "sha256:" + hashlib.file_digest(raw, "sha256").hexdigest():
         raise ValueError("Source digest mismatch")
+    size = raw.seek(0, os.SEEK_END)
     with closing(connect(settings.db_path)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         previous = conn.execute(
@@ -156,22 +146,23 @@ def commit(settings, session_id, operation_id, base, digest, raw):
             raise ValueError("stale_generation")
         if current and not current[2]:
             raise ValueError("Previous source report is pending; retry shortly")
-        if (
-            shutil.disk_usage(Path(settings.db_path).parent).free
-            < MAX_EXTRACTED + 256 * 1024 * 1024
-        ):
+        if shutil.disk_usage(Path(settings.db_path).parent).free < size:
             raise ValueError("Insufficient free storage for a source snapshot")
         destination = source_path(settings, session_id, base + 1)
         destination.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         temporary = destination.with_suffix(".pending")
-        descriptor = os.open(
-            temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
-        )
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
+        try:
+            descriptor = os.open(
+                temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
+            )
+            with os.fdopen(descriptor, "wb") as stream:
+                raw.seek(0)
+                shutil.copyfileobj(raw, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
         conn.execute(
             "INSERT INTO app_development_source(operation_id,session_id,base_generation,generation,archive_sha256) VALUES (?,?,?,?,?)",
             (operation_id, session_id, base, base + 1, digest),
@@ -179,16 +170,17 @@ def commit(settings, session_id, operation_id, base, digest, raw):
         return {"generation": base + 1, "archive_sha256": digest}
 
 
-def snapshot_files(settings, development):
+@contextmanager
+def snapshot_archive(settings, development):
     session_body(settings, development["session_id"])
     if stamp(development["expires_at"]) <= datetime.now(UTC):
         raise ValueError("Development snapshot expired")
-    raw = source_path(
-        settings, development["session_id"], development["generation"]
-    ).read_bytes()
-    if "sha256:" + hashlib.sha256(raw).hexdigest() != development["archive_sha256"]:
-        raise ValueError("Development snapshot changed")
-    return source_files(raw)
+    path = source_path(settings, development["session_id"], development["generation"])
+    with path.open("rb") as raw:
+        if "sha256:" + hashlib.file_digest(raw, "sha256").hexdigest() != development["archive_sha256"]:
+            raise ValueError("Development snapshot changed")
+        with zipfile.ZipFile(raw) as archive:
+            yield archive, source_entries(archive)
 
 
 def create_local_app(settings, control_app):
@@ -224,24 +216,22 @@ def create_local_app(settings, control_app):
         base = int(request.headers.get("x-base-generation", "-1"))
         if not 0 <= base < 2147483647:
             raise ValueError("Invalid base generation")
-        raw = bytearray()
-        async for chunk in request.stream():
-            raw.extend(chunk)
-            if len(raw) > MAX_ARCHIVE:
-                raise ValueError("Source archive exceeds 16 MiB")
-        async with lock:
-            authorize(
-                settings, str(session_id), request.headers.get("authorization", "")
-            )
-            return await asyncio.to_thread(
-                commit,
-                settings,
-                str(session_id),
-                operation,
-                base,
-                request.headers.get("x-archive-sha256"),
-                bytes(raw),
-            )
+        with tempfile.TemporaryFile(dir=Path(settings.db_path).parent) as raw:
+            async for chunk in request.stream():
+                await asyncio.to_thread(raw.write, chunk)
+            async with lock:
+                authorize(
+                    settings, str(session_id), request.headers.get("authorization", "")
+                )
+                return await asyncio.to_thread(
+                    commit,
+                    settings,
+                    str(session_id),
+                    operation,
+                    base,
+                    request.headers.get("x-archive-sha256"),
+                    raw,
+                )
 
     return app
 

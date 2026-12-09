@@ -2,10 +2,11 @@
 
 import base64
 import hashlib
-import io
 import json
 import os
 import re
+import shutil
+import tempfile
 import time
 import uuid
 import zipfile
@@ -34,13 +35,11 @@ EXCLUDED = {
 MODEL_SUFFIXES = {".onnx", ".safetensors", ".gguf", ".pt", ".pth"}
 
 
-def snapshot(directory, excluded=()):
+def snapshot(directory, output, excluded=()):
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Source must be a real directory")
-    buffer = io.BytesIO()
-    total = 0
     count = 0
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for current, dirs, names in os.walk(directory, followlinks=False):
             dirs[:] = sorted(
                 n
@@ -59,15 +58,7 @@ def snapshot(directory, excluded=()):
                     continue
                 if path.is_symlink() or not path.is_file():
                     raise ValueError("Source cannot contain links or special files")
-                if path.stat().st_size > 8 * 1024 * 1024:
-                    raise ValueError(
-                        "Source file exceeds 8 MiB; include large assets in the image or --exclude them"
-                    )
-                content = path.read_bytes()
-                total += len(content)
                 count += 1
-                if total > 32 * 1024 * 1024 or count > 1024:
-                    raise ValueError("Source exceeds 32 MiB or 1024 files")
                 relative = path.relative_to(directory).as_posix()
                 if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", relative):
                     raise ValueError(
@@ -75,10 +66,11 @@ def snapshot(directory, excluded=()):
                     )
                 info = zipfile.ZipInfo(relative, (1980, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
-                archive.writestr(info, content)
-    if not count or len(buffer.getvalue()) > 16 * 1024 * 1024:
-        raise ValueError("Source requires 1–1024 files and at most 16 MiB compressed")
-    return buffer.getvalue()
+                info.file_size = path.stat().st_size
+                with path.open("rb") as source, archive.open(info, "w") as target:
+                    shutil.copyfileobj(source, target)
+    if not count:
+        raise ValueError("Source requires regular files")
 
 
 def local(connection, method, path, *, raw=None, headers=None):
@@ -285,33 +277,37 @@ def register(parent, settings, request, output=None):
         connection = c.grant(context, daemon)
         path = f"/v1/local/app-development/{context['session_id']}/source"
         state = local(connection, "GET", path)
-        raw = snapshot(source, exclude or ())
-        digest = "sha256:" + hashlib.sha256(raw).hexdigest()
-        pending = CONTEXT.parent / "development-sync.json"
-        if state["archive_sha256"] == digest:
-            result = state
-        else:
-            headers = {
-                "X-Archive-Sha256": digest,
-                "X-Base-Generation": str(state["generation"]),
-                "Idempotency-Key": str(uuid.uuid4()),
-            }
-            # Persist the exact retry identity before sending, never the local token.
+        with tempfile.TemporaryFile() as raw:
+            snapshot(source, raw, exclude or ())
+            size = raw.tell()
+            raw.seek(0)
+            digest = "sha256:" + hashlib.file_digest(raw, "sha256").hexdigest()
+            raw.seek(0)
             pending = CONTEXT.parent / "development-sync.json"
-            record = {
-                "session_id": context["session_id"],
-                "digest": digest,
-                "headers": headers,
-            }
-            if pending.exists():
-                previous = json.loads(pending.read_text())
-                if (
-                    previous.get("digest") == digest
-                    and previous.get("session_id") == context["session_id"]
-                ):
-                    headers = previous["headers"]
-            atomic_json(pending, record | {"headers": headers})
-            result = local(connection, "PUT", path, raw=raw, headers=headers)
+            if state["archive_sha256"] == digest:
+                result = state
+            else:
+                headers = {
+                    "X-Archive-Sha256": digest,
+                    "X-Base-Generation": str(state["generation"]),
+                    "Idempotency-Key": str(uuid.uuid4()),
+                }
+                # Persist the exact retry identity before sending, never the local token.
+                pending = CONTEXT.parent / "development-sync.json"
+                record = {
+                    "session_id": context["session_id"],
+                    "digest": digest,
+                    "headers": headers,
+                }
+                if pending.exists():
+                    previous = json.loads(pending.read_text())
+                    if (
+                        previous.get("digest") == digest
+                        and previous.get("session_id") == context["session_id"]
+                    ):
+                        headers = previous["headers"]
+                atomic_json(pending, record | {"headers": headers})
+                result = local(connection, "PUT", path, raw=raw, headers=headers | {"Content-Length": str(size)})
         for _ in range(40):
             hosted = c.api("GET", f"/v1/robots/{context['robot_id']}/app-development")[
                 "session"

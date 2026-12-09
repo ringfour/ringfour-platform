@@ -220,7 +220,8 @@ def test_artifact_publication_freezes_bytes_and_refuses_links_and_escape(
 ):
     executor, engine, run = setup
     executor.start(run)
-    data = {"value": b"immutable proof", "link": False}
+    original_bytes = b"x" * (16 * 1024 * 1024 + 1)
+    data = {"value": original_bytes, "link": False}
 
     def archive(request):
         raw = io.BytesIO()
@@ -275,7 +276,7 @@ def test_artifact_publication_freezes_bytes_and_refuses_links_and_escape(
     assert app_runtime.snapshot(executor.settings, executor, run, value) == result
     assert (
         app_runtime.spool_root(executor.settings) / value["artifact_id"]
-    ).read_bytes() == b"immutable proof"
+    ).read_bytes() == original_bytes
     for path in ("../escape", "/etc/passwd", "dir/../escape", "dir//file"):
         with pytest.raises(ValueError):
             app_runtime.snapshot(

@@ -58,17 +58,19 @@ def test_snapshot_is_atomic_idempotent_and_immutable_before_execution(setup):
     raw = archive({"main.py": b"print(1)"})
     digest = "sha256:" + hashlib.sha256(raw).hexdigest()
     op = str(uuid.uuid4())
-    first = dev.commit(settings, session, op, 0, digest, raw)
-    assert first == dev.commit(settings, session, op, 0, digest, raw)
+    first = dev.commit(settings, session, op, 0, digest, io.BytesIO(raw))
+    assert first == dev.commit(settings, session, op, 0, digest, io.BytesIO(raw))
     with pytest.raises(ValueError, match="stale_generation"):
-        dev.commit(settings, session, str(uuid.uuid4()), 2, digest, raw)
+        dev.commit(settings, session, str(uuid.uuid4()), 2, digest, io.BytesIO(raw))
     with pytest.raises(ValueError, match="pending"):
-        dev.commit(settings, session, str(uuid.uuid4()), 1, digest, raw)
+        dev.commit(settings, session, str(uuid.uuid4()), 1, digest, io.BytesIO(raw))
     snapshot = first | {"session_id": session, "expires_at": "2099-01-01T00:00:00Z"}
-    assert dev.snapshot_files(settings, snapshot) == {"main.py": b"print(1)"}
+    with dev.snapshot_archive(settings, snapshot) as (bundle, files):
+        assert list(files) == ["main.py"]
+        assert bundle.read(files["main.py"]) == b"print(1)"
     dev.source_path(settings, session, 1).write_bytes(b"changed")
-    with pytest.raises(ValueError, match="changed"):
-        dev.snapshot_files(settings, snapshot)
+    with pytest.raises(ValueError, match="changed"), dev.snapshot_archive(settings, snapshot):
+        pytest.fail("Changed snapshot was accepted")
 
 
 @pytest.mark.parametrize(
@@ -85,8 +87,8 @@ def test_snapshot_is_atomic_idempotent_and_immutable_before_execution(setup):
     ],
 )
 def test_source_rejects_unsafe_paths(path):
-    with pytest.raises(ValueError):
-        dev.source_files(archive({path: b"bad"}))
+    with zipfile.ZipFile(io.BytesIO(archive({path: b"bad"}))) as bundle, pytest.raises(ValueError):
+        dev.source_entries(bundle)
 
 
 def test_source_rejects_duplicate_files_and_links():
@@ -95,13 +97,13 @@ def test_source_rejects_duplicate_files_and_links():
         entry = zipfile.ZipInfo("main.py")
         entry.external_attr = (stat.S_IFLNK | 0o777) << 16
         z.writestr(entry, b"/etc/passwd")
-    with pytest.raises(ValueError):
-        dev.source_files(out.getvalue())
+    with zipfile.ZipFile(out) as bundle, pytest.raises(ValueError):
+        dev.source_entries(bundle)
 
 
 def test_local_api_denies_ungranted_upload_and_preserves_generation(setup):
     settings, session, token, _body = setup
-    raw = archive({"main.py": b"print(1)"})
+    raw = archive({"main.py": b"print(1)", "data.bin": bytes(16 * 1024 * 1024 + 1)})
     with TestClient(dev.create_local_app(settings, SimpleNamespace())) as client:
         path = f"/v1/local/app-development/{session}/source"
         assert client.get(path).status_code == 401

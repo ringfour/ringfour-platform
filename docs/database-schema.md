@@ -49,7 +49,9 @@ contracts; update those together when changing behavior.
   and prevent concurrent App execution for one robot.
 - **Runtime evidence:** `app_run_outputs`, `app_artifacts`, and
   `app_idempotency_records` with their associated cursors/seals record durable,
-  scoped runtime output, artifact delivery, and retry identity.
+  scoped runtime output, artifact delivery, and retry identity. The Daemon’s
+  SQLite artifact spool stores nonnegative byte sizes. Migration 0026 preserves
+  existing artifact records and their delivery state.
 - **Robot-local App storage:** `app_storage_volumes` records the desired volume
   identity, namespace, lifecycle and last measured usage;
   `app_storage_grants` binds shared access to an installation and exact release;

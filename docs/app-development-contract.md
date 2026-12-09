@@ -29,8 +29,7 @@ The next successful poll removes revoked grants. Cached grants also expire local
 The CLI verifies the exact Platform-provided certificate pin and validity before
 transmitting its local token. There is no insecure or hosted-source fallback.
 `GET /v1/local/app-development/{session_id}/source` returns the generation, archive hash and pending-report status.
-`PUT /v1/local/app-development/{session_id}/source` accepts a complete ZIP (16 MiB compressed,
-32 MiB extracted, at most 1024 files, 8 MiB per file), a hex digest in `X-Archive-Sha256`,
+`PUT /v1/local/app-development/{session_id}/source` accepts a complete ZIP of regular files, a hex digest in `X-Archive-Sha256`,
 an integer in `X-Base-Generation` and a UUID in `Idempotency-Key`. No absolute/traversing paths,
 symlinks, special files, duplicate files, hidden paths, .env or __pycache__ entries.
 Source-only transfers exclude model directories by default; model/image changes

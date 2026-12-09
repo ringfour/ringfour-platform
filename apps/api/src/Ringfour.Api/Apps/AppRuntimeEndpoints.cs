@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.Features;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Ringfour.Api.Errors;
@@ -65,9 +66,11 @@ public static class AppRuntimeEndpoints
     {
         var run = await Machine(c,db,runId,ct);
         if (!ValidPath(path) || sha256.Length != 64 || sha256.Any(x => !char.IsAsciiHexDigitLower(x)) || content_type is not ("image/jpeg" or "image/png" or "application/octet-stream")) throw ApiException.InvalidInput("Invalid artifact metadata.");
+        var bodySize = c.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySize is { IsReadOnly: false }) bodySize.MaxRequestBodySize = null;
         TemporaryTransfer temporary;
-        try { temporary = await TemporaryTransfer.FromRequestAsync(c.Request.Body,16777216,ct); }
-        catch (InvalidDataException) { throw new ApiException(413,"invalid_input","Artifact exceeds 16 MiB."); }
+        try { temporary = await TemporaryTransfer.FromRequestAsync(c.Request.Body, long.MaxValue, ct); }
+        catch (InsufficientTransferStorageException) { throw new ApiException(503,"insufficient_storage","Not enough temporary storage for this transfer."); }
         await using var data = temporary;
         if (data.Sha256 != sha256) throw ApiException.InvalidInput("Artifact digest mismatch.");
         await using var tx = await db.Database.BeginTransactionAsync(ct); await Lock(c,db,run,ct);
@@ -77,7 +80,6 @@ public static class AppRuntimeEndpoints
             if (existing.Id != artifactId || existing.RunId != runId || existing.Path != path || existing.Sha256 != sha256 || existing.Size != data.Length || existing.ContentType != content_type) throw ApiException.Conflict("invalid_observation","Artifact replay conflicts.");
             return Results.NoContent();
         }
-        if (await db.AppArtifacts.CountAsync(x => x.RunId == runId,ct) >= 16) throw new ApiException(413,"storage_unavailable","Artifact retention capacity reached.");
         await store.PutFileAsync(Key(runId,artifactId),data.Path,ct);
         db.AppArtifacts.Add(new AppArtifact { Id=artifactId,RunId=runId,Path=path,Size=data.Length,Sha256=sha256,ContentType=content_type,PublishedAt=DateTimeOffset.UtcNow });
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return Results.NoContent();

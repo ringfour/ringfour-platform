@@ -7,9 +7,6 @@ import zipfile
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-MAX_ARCHIVE = 1048576
-MAX_FILE = 262144
-MAX_FILES = 1024
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _COMPONENT = re.compile(r"[A-Za-z0-9_.-]+\Z")
 
@@ -31,8 +28,8 @@ def validate_snapshot(archive_bytes, manifest):
     entrypoint, requirement, lock, listing, deletions = (manifest[key] for key in ("entrypoint", "python_requirement", "lock_sha256", "files", "deleted_paths"))
     if (not valid_path(entrypoint) or not entrypoint.endswith(".py") or not isinstance(requirement, str)
             or not 1 <= len(requirement) <= 128 or not isinstance(lock, str) or not _DIGEST.fullmatch(lock)
-            or not isinstance(listing, list) or len(listing) > MAX_FILES or not isinstance(deletions, list)
-            or len(deletions) > MAX_FILES or any(not valid_path(name) for name in deletions) or len(set(deletions)) != len(deletions)):
+            or not isinstance(listing, list) or not isinstance(deletions, list)
+            or any(not valid_path(name) for name in deletions) or len(set(deletions)) != len(deletions)):
         raise ValueError("Invalid manifest")
     try:
         SpecifierSet(requirement)
@@ -41,7 +38,7 @@ def validate_snapshot(archive_bytes, manifest):
     declared = {}
     for item in listing:
         if (not isinstance(item, dict) or set(item) != {"path", "size", "sha256"} or not valid_path(item["path"])
-                or type(item["size"]) is not int or not 0 <= item["size"] <= MAX_FILE
+                or type(item["size"]) is not int or item["size"] < 0
                 or not isinstance(item["sha256"], str) or not _DIGEST.fullmatch(item["sha256"])
                 or item["path"] in declared):
             raise ValueError("Invalid file manifest")
@@ -49,11 +46,8 @@ def validate_snapshot(archive_bytes, manifest):
     if set(deletions) & declared.keys():
         raise ValueError("Deleted file still present")
     files, directories, explicit = {}, set(), set()
-    total = 0
     try:
         with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
-            if len(archive.infolist()) > MAX_FILES * 2:
-                raise ValueError("Too many entries")
             for entry in archive.infolist():
                 directory = entry.is_dir()
                 name = entry.filename[:-1] if directory else entry.filename
@@ -72,13 +66,12 @@ def validate_snapshot(archive_bytes, manifest):
                         raise ValueError("File and directory collide")
                     directories.add(name)
                     continue
-                if name in directories or len(files) >= MAX_FILES or entry.file_size > MAX_FILE:
-                    raise ValueError("Invalid bundle size or path")
+                if name in directories:
+                    raise ValueError("Invalid bundle path")
                 with archive.open(entry) as source:
-                    data = source.read(MAX_FILE + 1)
-                total += len(data)
-                if len(data) != entry.file_size or len(data) > MAX_FILE or total > MAX_ARCHIVE:
-                    raise ValueError("Bundle size limit")
+                    data = source.read()
+                if len(data) != entry.file_size:
+                    raise ValueError("Archive file size mismatch")
                 files[name] = data
     except (OSError, zipfile.BadZipFile, RuntimeError, EOFError) as exc:
         raise ValueError("Invalid archive") from exc

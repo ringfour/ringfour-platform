@@ -292,7 +292,10 @@ def test_policy_has_no_entrypoint_bind_privileges_or_credentials(setup):
     assert (
         not host.get("Privileged") and not host.get("Binds") and not host.get("PidMode")
     )
-    assert host["CapDrop"] == ["ALL"] and host["PidsLimit"] == 128
+    assert host["CapDrop"] == ["ALL"]
+    assert {"Memory", "MemorySwap", "NanoCpus", "PidsLimit"}.isdisjoint(host)
+    assert host["IpcMode"] == "private"
+    assert host["Tmpfs"] == {"/dev/shm": "rw,nosuid,nodev,noexec,mode=1777,size=100%"}
     assert all("TOKEN" not in e and "SOCKET" not in e for e in body["Env"])
     with pytest.raises(app_engine.EngineError):
         executor.remove(run)

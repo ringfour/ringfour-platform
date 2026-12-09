@@ -172,8 +172,8 @@ conflicts. Local acknowledgement requires durable state plus outbox; hosted
 availability is independent. Runtime Logbook evidence must name artifacts owned
 by the same run. Artifacts are regular files under a run-owned area, with no
 symlink/traversal escape; Daemon snapshots immutable bytes before acknowledgement
-and retains them until upload/evidence is durable. Limits: 16 artifacts/run,
-16 MiB/artifact, existing content-type allowlist.
+and retains them until upload/evidence is durable. Artifact transfers stage
+bytes on disk and verify their digest. The content-type allowlist applies.
 
 Output uses independent stdout/stderr byte offsets and base64 chunks of at most
 16,384 decoded bytes, at most 65,536 bytes retained per stream in v1; truncation

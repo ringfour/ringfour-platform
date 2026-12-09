@@ -2786,7 +2786,7 @@ paths:
       security:
       - deviceCredentialId: []
         deviceCredentialSecret: []
-      description: Enrolled robot credential headers authorize an immutable run artifact up to 16 MiB, at most 16 per run. Verify SHA-256 and retry exact identity/content, including after run completion.
+      description: Enrolled robot credential headers authorize an immutable run artifact. Verify SHA-256 and retry exact identity/content, including after run completion.
       parameters:
       - {name: run_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: artifact_id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2799,7 +2799,7 @@ paths:
         required: true
         content:
           application/octet-stream:
-            schema: {type: string, format: binary, maxLength: 16777216}
+            schema: {type: string, format: binary}
       responses:
         '204': {description: Immutable bytes durably acknowledged}
         '400': *id002
@@ -2827,7 +2827,6 @@ paths:
                 properties:
                   items:
                     type: array
-                    maxItems: 16
                     items:
                       $ref: ../schemas/artifacts/v2/app-artifact.schema.json
         '400': *id002

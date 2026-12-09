@@ -164,9 +164,9 @@ See [App runtime](apps-runtime.md) and the
 [runtime package guide](../packages/python-runtime/README.md) for recovery,
 acknowledgement and helper usage.
 
-Published artifacts are immutable outputs, limited to 16 files and 16 MiB per
-file. The per-run artifact directory is a publication source. Use persistent
-storage for working files that must survive a run.
+Published artifacts are immutable outputs. The per-run artifact directory is
+a publication source. Use persistent storage for working files that must
+survive a run.
 
 ## Robot-local storage
 

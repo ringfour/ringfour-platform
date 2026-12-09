@@ -25,7 +25,6 @@ from .device_auth import machine_headers
 from .enrollment import load_identity
 
 logger = logging.getLogger(__name__)
-MAX_ARTIFACT = 16 * 1024 * 1024
 
 
 def key(settings):
@@ -209,6 +208,26 @@ def spool_root(settings):
     return Path(settings.db_path).parent / "app-artifact-spool"
 
 
+class _ArchiveStream:
+    def __init__(self, chunks):
+        self.chunks = iter(chunks)
+        self.pending = b""
+
+    def read(self, size):
+        while len(self.pending) < size:
+            chunk = next(self.chunks, None)
+            if chunk is None:
+                break
+            self.pending += chunk
+        data, self.pending = self.pending[:size], self.pending[size:]
+        return data
+
+
+async def _upload_chunks(stream):
+    while chunk := await asyncio.to_thread(stream.read, 65536):
+        yield chunk
+
+
 def snapshot(settings, executor, run, value):
     path = value["path"]
     if (
@@ -240,17 +259,11 @@ def snapshot(settings, executor, run, value):
             return dict(
                 zip(("artifact_id", "path", "size", "sha256", "content_type"), existing)
             )
-        if (
-            conn.execute(
-                "SELECT count(*) FROM app_artifact_spool WHERE run_id=?", (run,)
-            ).fetchone()[0]
-            >= 16
-            or conn.execute(
-                "SELECT 1 FROM app_artifact_spool WHERE run_id=? AND path=?",
-                (run, path),
-            ).fetchone()
-        ):
-            raise ValueError("Artifact retention capacity/path conflict")
+        if conn.execute(
+            "SELECT 1 FROM app_artifact_spool WHERE run_id=? AND path=?",
+            (run, path),
+        ).fetchone():
+            raise ValueError("Artifact path conflict")
         container = executor.engine.container(row["container_id"])
         executor.verify(container, row, intent)
         prefix = "/artifacts/files"
@@ -266,41 +279,40 @@ def snapshot(settings, executor, run, value):
             )
             if stat.get("linkTarget"):
                 raise ValueError("Artifact paths cannot traverse symlinks")
-        raw = bytearray()
-        with executor.engine.client.stream(
-            "GET",
-            API + "/containers/" + row["container_id"] + "/archive",
-            params={"path": "/artifacts/files/" + path},
-        ) as response:
-            response.raise_for_status()
-            stat = json.loads(
-                base64.b64decode(response.headers["X-Docker-Container-Path-Stat"])
-            )
-            if stat.get("linkTarget") or stat["size"] > MAX_ARTIFACT:
-                raise ValueError("Artifact must be a bounded regular file")
-            for chunk in response.iter_bytes(65536):
-                raw.extend(chunk)
-                if len(raw) > MAX_ARTIFACT + 65536:
-                    raise ValueError("Artifact exceeds byte limit")
-        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
-            members = tar.getmembers()
-            if (
-                len(members) != 1
-                or not members[0].isfile()
-                or members[0].size > MAX_ARTIFACT
-            ):
-                raise ValueError("Artifact must be one regular file")
-            data = tar.extractfile(members[0]).read(MAX_ARTIFACT + 1)
-        digest = hashlib.sha256(data).hexdigest()
         root = spool_root(settings)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         file = root / value["artifact_id"]
         temporary = root / (value["artifact_id"] + ".pending")
-        with temporary.open("wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.replace(file)
+        digest = hashlib.sha256()
+        try:
+            with executor.engine.client.stream(
+                "GET",
+                API + "/containers/" + row["container_id"] + "/archive",
+                params={"path": "/artifacts/files/" + path},
+            ) as response, temporary.open("wb") as stream:
+                response.raise_for_status()
+                stat = json.loads(
+                    base64.b64decode(response.headers["X-Docker-Container-Path-Stat"])
+                )
+                if stat.get("linkTarget"):
+                    raise ValueError("Artifact must be a regular file")
+                with tarfile.open(fileobj=_ArchiveStream(response.iter_bytes(65536)), mode="r|") as tar:
+                    member = tar.next()
+                    if member is None or not member.isfile() or member.size != stat["size"]:
+                        raise ValueError("Artifact must be one regular file")
+                    with tar.extractfile(member) as source:
+                        for chunk in iter(lambda: source.read(65536), b""):
+                            digest.update(chunk)
+                            stream.write(chunk)
+                    if tar.next() is not None:
+                        raise ValueError("Artifact must be one regular file")
+                stream.flush()
+                os.fsync(stream.fileno())
+            temporary.replace(file)
+        finally:
+            temporary.unlink(missing_ok=True)
+        size = member.size
+        checksum = digest.hexdigest()
         descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(descriptor)
@@ -308,9 +320,9 @@ def snapshot(settings, executor, run, value):
             os.close(descriptor)
         conn.execute(
             "INSERT INTO app_artifact_spool(artifact_id,run_id,path,size,sha256,content_type) VALUES (?,?,?,?,?,?)",
-            (value["artifact_id"], run, path, len(data), digest, value["content_type"]),
+            (value["artifact_id"], run, path, size, checksum, value["content_type"]),
         )
-        return value | {"size": len(data), "sha256": digest}
+        return value | {"size": size, "sha256": checksum}
 
 
 async def deliver_once(settings, identity):
@@ -385,21 +397,21 @@ async def deliver_once(settings, identity):
                         break
         for artifact in artifacts:
             path = spool_root(settings) / artifact["artifact_id"]
-            data = await asyncio.to_thread(path.read_bytes)
-            if (
-                len(data) != artifact["size"]
-                or hashlib.sha256(data).hexdigest() != artifact["sha256"]
-            ):
-                raise ValueError("Durable artifact digest mismatch")
-            response = await client.put(
-                f"/v1/device/app-runs/{artifact['run_id']}/artifacts/{artifact['artifact_id']}",
-                params={
-                    "path": artifact["path"],
-                    "sha256": artifact["sha256"],
-                    "content_type": artifact["content_type"],
-                },
-                content=data,
-            )
+            with path.open("rb") as stream:
+                checksum = await asyncio.to_thread(hashlib.file_digest, stream, "sha256")
+                if stream.tell() != artifact["size"] or checksum.hexdigest() != artifact["sha256"]:
+                    raise ValueError("Durable artifact digest mismatch")
+                stream.seek(0)
+                response = await client.put(
+                    f"/v1/device/app-runs/{artifact['run_id']}/artifacts/{artifact['artifact_id']}",
+                    params={
+                        "path": artifact["path"],
+                        "sha256": artifact["sha256"],
+                        "content_type": artifact["content_type"],
+                    },
+                    headers={"Content-Length": str(artifact["size"])},
+                    content=_upload_chunks(stream),
+                )
             response.raise_for_status()
             with closing(connect(settings.db_path)) as conn, conn:
                 conn.execute(

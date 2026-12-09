@@ -28,8 +28,9 @@ created using the same intent. Terminal output is durably bounded at 64 KiB per
 stream and sealed before optional exact-container removal. No image/volume prune.
 
 Owner policy fixes a nonprivileged, non-root workload, root-owned application files,
-private PID, dropped capabilities, no-new-privileges, bounded CPU/memory/PIDs/logs,
-and one owner network. The immutable image supplies ENTRYPOINT; no command or
+private PID and IPC namespaces, dropped capabilities, no-new-privileges, bounded
+logs, and one owner network. App containers use the Docker host’s available
+CPU and memory, including host-sized private shared memory. The immutable image supplies ENTRYPOINT; no command or
 entrypoint override, socket, credentials or host bind is accepted. Configuration
 is copied as a read-only file into the root-owned application directory before start.
 The Daemon sets the Agent URL, configuration path and bound runtime URLs/tokens.
