@@ -157,6 +157,25 @@ def test_failed_process_has_a_contract_valid_terminal_report(setup):
     assert report["runs"][0]["ended_at"] == "2026-11-24T12:00:00.123456Z"
 
 
+def test_created_intent_reports_expired_start_without_launching(setup):
+    executor, engine, run = setup
+    start = operation(executor, run)
+    executor.create(run)
+    with connect(executor.settings.db_path) as conn:
+        conn.execute(
+            "UPDATE device_operations SET deadline_at=? WHERE operation_id=?",
+            ("2000-01-01T00:00:00Z", start.operation_id),
+        )
+
+    asyncio.run(app_runs.launch(executor.settings, executor, start, None))
+    app_runs.publish(executor.settings, executor, run)
+
+    (report,) = reports(executor)
+    assert report["runs"][0]["state"] == "failed"
+    assert report["operations"][0]["failure"]["code"] == "deadline_exceeded"
+    assert not any(path.endswith("/start") for _, path, _ in engine.calls)
+
+
 @pytest.mark.parametrize(("code", "message"), [
     ("lan_address_unavailable", "LAN address"),
     ("endpoint_publish_failed", "Docker could not publish"),

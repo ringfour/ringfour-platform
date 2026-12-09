@@ -336,11 +336,11 @@ async def launch(settings, executor, operation, client):
     row, intent = executor.row(run_id)
     if row["state"] not in ACTIVE:
         return
-    if intent:
-        await asyncio.to_thread(executor.start, run_id)
-        return
     details = {"retryable": False}
     try:
+        if intent:
+            await asyncio.to_thread(executor.start, run_id)
+            return
         if operations.is_expired(operation.deadline_at, datetime.now(UTC)):
             raise EngineError("deadline_exceeded")
         snapshot = operation.payload["snapshot"]

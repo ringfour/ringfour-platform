@@ -550,16 +550,27 @@ class Executor:
         self.verify(container, row, intent)
         snapshot = json.loads(row["snapshot_json"])
         data = json.dumps(snapshot["configuration"], separators=(",", ":")).encode()
+        archive_path = "/containers/" + row["container_id"] + "/archive"
+        app_exists = self.engine.request(
+            "HEAD", archive_path, params={"path": "/app"}, missing=True
+        ) is not None
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode="w") as tar:
-            info = tarfile.TarInfo("ringfour-config.json")
+            if not app_exists:
+                directory_info = tarfile.TarInfo("app")
+                directory_info.type = tarfile.DIRTYPE
+                directory_info.mode = 0o755
+                tar.addfile(directory_info)
+            info = tarfile.TarInfo(
+                "ringfour-config.json" if app_exists else "app/ringfour-config.json"
+            )
             info.size = len(data)
             info.mode = 0o444
             tar.addfile(info, io.BytesIO(data))
         self.engine.request(
             "PUT",
-            "/containers/" + row["container_id"] + "/archive",
-            params={"path": "/app"},
+            archive_path,
+            params={"path": "/app" if app_exists else "/"},
             content=archive.getvalue(),
         )
         if snapshot.get("development"):

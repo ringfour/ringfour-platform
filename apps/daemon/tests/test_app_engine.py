@@ -1,5 +1,7 @@
 import asyncio
+import io
 import json
+import tarfile
 import threading
 import uuid
 from dataclasses import replace
@@ -257,6 +259,28 @@ def test_wrong_owner_network_image_or_recorded_id_refuses_mutation(setup):
     with pytest.raises(app_engine.EngineError, match="ownership_conflict"):
         executor.start(run)
     assert not any(p.endswith(("/start", "/stop")) for _, p, _ in engine.calls)
+
+
+def test_configuration_is_copied_when_image_has_no_app_directory(setup):
+    executor, engine, run = setup
+    request = engine.request
+
+    def request_without_app(method, path, **kwargs):
+        if method == "HEAD" and kwargs.get("params") == {"path": "/app"}:
+            return None
+        return request(method, path, **kwargs)
+
+    engine.request = request_without_app
+    assert executor.start(run)["state"] == "running"
+    upload = next(kwargs for method, path, kwargs in engine.calls
+                  if method == "PUT" and path.endswith("/archive"))
+    assert upload["params"] == {"path": "/"}
+    with tarfile.open(fileobj=io.BytesIO(upload["content"])) as archive:
+        directory, config = archive.getmembers()
+        assert directory.name == "app" and directory.isdir()
+        assert (directory.uid, directory.gid, directory.mode) == (0, 0, 0o755)
+        assert config.name == "app/ringfour-config.json"
+        assert (config.uid, config.gid, config.mode) == (0, 0, 0o444)
 
 
 def test_policy_has_no_entrypoint_bind_privileges_or_credentials(setup):
