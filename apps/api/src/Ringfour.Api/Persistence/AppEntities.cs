@@ -63,7 +63,6 @@ public sealed class AppInstallation
     public Guid? AvailableRevisionId { get; set; }
     public string? InstalledBinding { get; set; }
     public string? Candidate { get; set; }
-    public bool LanEnabled { get; set; }
     public DateTimeOffset? LastObservedAt { get; set; }
     public Guid? SelectedSettingsRevisionId { get; set; }
     public DateTimeOffset? RemovedAt { get; set; }

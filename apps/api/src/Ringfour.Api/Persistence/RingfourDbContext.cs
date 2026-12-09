@@ -447,7 +447,6 @@ public sealed class RingfourDbContext(DbContextOptions<RingfourDbContext> option
             e.Property(x => x.RobotId).HasColumnName("robot_id"); e.Property(x => x.AppId).HasColumnName("app_id"); e.Property(x => x.ImportId).HasColumnName("import_id"); e.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id");
             e.Property(x => x.CreatedAt).HasColumnName("created_at"); e.Property(x => x.AvailableRevisionId).HasColumnName("available_revision_id");
             e.Property(x => x.InstalledBinding).HasColumnName("installed_binding").HasColumnType("jsonb"); e.Property(x => x.Candidate).HasColumnName("candidate").HasColumnType("jsonb"); e.Property(x => x.LastObservedAt).HasColumnName("last_observed_at");
-            e.Property(x => x.LanEnabled).HasColumnName("lan_enabled").HasDefaultValue(false);
             e.Property(x => x.SelectedSettingsRevisionId).HasColumnName("selected_settings_revision_id");
             e.Property(x => x.RemovedAt).HasColumnName("removed_at");
             e.HasIndex(x => new { x.RobotId, x.AppId }).IsUnique().HasFilter("removed_at IS NULL");

@@ -155,11 +155,10 @@ Managed App revisions store verified per-platform repository, digest and size en
 
 ### App LAN publication
 
-Migration `AppLanEndpoints` adds `app_installations.lan_enabled boolean NOT NULL
-DEFAULT false` and `app_runs.endpoints jsonb NOT NULL DEFAULT '[]'`. The former
-is owner controlled and applies to future starts; the latter stores validated
-Docker observations for the active run. Daemon migration `0024` stores its local
-observed bindings and the exact LAN address in durable run intent. Terminal runs
-clear current bindings; historical snapshots retain the declarations selected at
-start. The public API validates every reported binding against that snapshot and
-its robot/run identity.
+Migration `AutomaticAppLanEndpoints` removes the installation-level
+`lan_enabled` column. Start snapshots copy the installed revision’s declared
+endpoints. `app_runs.endpoints` stores validated Docker observations for the
+active run. Daemon migration `0027` records fixed host-port policy per engine
+intent. Existing intents retain their original allocation policy for restart
+recovery. Terminal runs clear current bindings. Historical snapshots retain
+the declarations selected at start.

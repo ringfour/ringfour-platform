@@ -8,9 +8,11 @@ export function isCameraSnapshotLoop(app: Pick<App, "app_key" | "name">) {
 
 export function StoreHeaderImage({
   app,
+  banner,
   priority = false,
 }: {
   app: App;
+  banner?: string;
   priority?: boolean;
 }) {
   const isCapture = hasCameraPreview(app);
@@ -24,9 +26,9 @@ export function StoreHeaderImage({
   return (
     <img
       className="store-header-image"
-      src={`/app-artwork/${image}`}
+      src={banner ?? `/app-artwork/${image}`}
       alt={
-        isCapture
+        isCapture && !banner
           ? "A red obstacle seen from the simulated robot’s base camera"
           : ""
       }

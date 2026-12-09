@@ -31,6 +31,7 @@ LAN_FAILURE_MESSAGES = {
         "App start refused: LAN address unavailable. Set "
         "RINGFOUR_APP_LAN_ADDRESS on the Daemon or disable LAN publishing."
     ),
+    "endpoint_port_in_use": "App start failed: a declared LAN port is already in use on the robot.",
     "endpoint_publish_failed": "App start failed: Docker could not publish the LAN endpoints.",
 }
 

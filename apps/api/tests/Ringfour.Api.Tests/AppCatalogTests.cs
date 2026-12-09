@@ -73,6 +73,39 @@ public sealed class AppCatalogTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Published_banner_follows_release_visibility()
+    {
+        const string banner = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/wAAAABJRU5ErkJggg==";
+        await using var registry = new RegistryFixture();
+        await using var factory = new ApiFactory(postgres.ConnectionString, extraConfiguration: registry.Configuration());
+        using var publisher = factory.CreateAuthenticatedClient("auth0|" + Guid.NewGuid());
+        using var consumer = factory.CreateAuthenticatedClient("auth0|" + Guid.NewGuid());
+        var org = await OrganizationTests.CreateOrganization(publisher, "Banner publisher");
+        var consumerOrg = await OrganizationTests.CreateOrganization(consumer, "Banner consumer");
+        factory.Services.GetRequiredService<IConfiguration>()["Apps:OfficialPublisherOrganizationId"] = org.ToString();
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "contracts/fixtures/apps/v2/manifest.json")))!.AsObject();
+        var key = "banner-" + Guid.NewGuid().ToString("N");
+        manifest["app_key"] = key;
+        foreach (var target in manifest["targets"]!.AsArray()) target!["image"] = registry.Image;
+        var route = $"/v1/organizations/{org}/app-revisions";
+        var body = new JsonObject { ["manifest"] = manifest, ["visibility"] = "listed" };
+        manifest["display"]!["banner"] = banner.Replace("image/png", "image/jpeg");
+        await Error(await Post(publisher, route, body), 400, "invalid_input");
+        manifest["display"]!["banner"] = banner;
+        var revision = await Json(await Post(publisher, route, body));
+        Assert.Equal(banner, revision["manifest"]!["display"]!["banner"]!.GetValue<string>());
+        var appId = revision["app_id"];
+        manifest["release"] = "9.0.0";
+        manifest["display"]!.AsObject().Remove("banner");
+        body["visibility"] = "unlisted";
+        await Json(await Post(publisher, route, body));
+        var catalog = await Json(await consumer.GetAsync($"/v1/store/apps?organization_id={consumerOrg}&q={key}"), "app_page");
+        Assert.Equal(banner, catalog["items"]![0]!["banner"]!.GetValue<string>());
+        var app = await Json(await consumer.GetAsync($"/v1/apps/{appId}"), "app");
+        Assert.Equal(banner, app["banner"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void Production_manifest_validator_matches_semantic_fixtures()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "contracts/fixtures/apps/v1");

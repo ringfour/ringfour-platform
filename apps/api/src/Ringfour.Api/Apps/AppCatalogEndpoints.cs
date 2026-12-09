@@ -174,6 +174,11 @@ public static class AppCatalogEndpoints
             .Select(app => new
             {
                 App = app,
+                BannerManifest = db.AppRevisions.Where(r => r.AppId == app.Id &&
+                    (r.Visibility == "listed" || (includeOwned && app.PublisherOrganizationId == organizationId)))
+                    .OrderByDescending(r => !publishedOnly && r.Visibility == "listed")
+                    .ThenByDescending(r => r.PublishedAt).ThenByDescending(r => r.Id)
+                    .Select(r => r.Manifest).FirstOrDefault(),
                 PrivateRevision = !publishedOnly && includeOwned && app.PublisherOrganizationId == organizationId &&
                     !db.AppRevisions.Any(r => r.AppId == app.Id && r.Visibility == "listed")
                     ? db.AppRevisions.Where(r => r.AppId == app.Id).OrderByDescending(r => r.PublishedAt)
@@ -193,6 +198,7 @@ public static class AppCatalogEndpoints
         var items = page.Select(row =>
         {
             var app = AppJson(row.App, config, publisherNames.GetValueOrDefault(row.App.PublisherOrganizationId));
+            CopyBanner(app, row.BannerManifest);
             if (row.PrivateRevision is Guid revision) app["preview_revision_id"] = revision.ToString();
             if (publishedOnly && !string.IsNullOrWhiteSpace(row.PublisherUserName))
                 app["publisher_user_name"] = row.PublisherUserName;
@@ -204,10 +210,21 @@ public static class AppCatalogEndpoints
     private static async Task<IResult> GetApp(Guid appId, HttpContext context, RingfourDbContext db, IConfiguration config, CancellationToken ct)
     {
         var user = await Caller(context, db, ct);
-        if (!await Visible(db, user.Id).AnyAsync(r => r.AppId == appId, ct)) throw ApiException.NotFound("App is not accessible.");
+        var manifest = await Visible(db, user.Id).Where(r => r.AppId == appId)
+            .OrderByDescending(r => r.PublishedAt).ThenByDescending(r => r.Id)
+            .Select(r => r.Manifest).FirstOrDefaultAsync(ct)
+            ?? throw ApiException.NotFound("App is not accessible.");
         var app = await db.Apps.AsNoTracking().SingleAsync(x => x.Id == appId, ct);
         var publisherName = await db.Organizations.Where(x => x.Id == app.PublisherOrganizationId).Select(x => x.Name).SingleAsync(ct);
-        return Results.Json(AppJson(app, config, publisherName));
+        var result = AppJson(app, config, publisherName);
+        CopyBanner(result, manifest);
+        return Results.Json(result);
+    }
+
+    private static void CopyBanner(JsonObject app, string? manifest)
+    {
+        if (manifest is not null && JsonNode.Parse(manifest)?["display"]?["banner"] is JsonNode banner)
+            app["banner"] = banner.DeepClone();
     }
 
     private static async Task<IResult> GetRevision(Guid revisionId, [FromQuery(Name = "share_id")] Guid? shareId, HttpContext context, RingfourDbContext db, CancellationToken ct)

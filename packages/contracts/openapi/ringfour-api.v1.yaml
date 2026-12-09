@@ -1134,33 +1134,6 @@ paths:
           application/json:
             schema:
               $ref: ../schemas/apps/v1/requests.schema.json#/$defs/uninstall
-  /v1/app-installations/{installation_id}/lan-endpoints:
-    put:
-      tags: [apps]
-      operationId: setAppLanEndpoints
-      x-implementation-status: implemented
-      description: Workspace operator enables or disables declared HTTP endpoints for future runs of this installation. Active runs must be stopped first. Published endpoints have no Ringfour authentication or TLS; the robot firewall must restrict trusted LAN access.
-      parameters:
-      - {name: installation_id, in: path, required: true, schema: {type: string, format: uuid}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ../schemas/apps/v1/requests.schema.json#/$defs/lan_endpoint_policy
-      responses:
-        '200':
-          description: Updated installation
-          content:
-            application/json:
-              schema:
-                $ref: ../schemas/apps/v1/api.schema.json#/$defs/installation
-        '400': *id002
-        '401': *id003
-        '403': *id004
-        '404': *id005
-        '409': *id006
-        '503': *id008
   /v1/app-installations/{installation_id}/start:
     post:
       tags:

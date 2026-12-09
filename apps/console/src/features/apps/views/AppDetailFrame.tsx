@@ -140,7 +140,11 @@ export function AppDetailFrame({
           }
         >
           <div className="studio-app-header-content">
-            <StoreHeaderImage app={app} priority />
+            <StoreHeaderImage
+              app={app}
+              banner={revision?.manifest.display.banner}
+              priority
+            />
             {execution}
           </div>
           {endpoints}

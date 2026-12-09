@@ -86,7 +86,7 @@ public static class AppRunEndpoints
                     ["runtime_settings_revision_id"] = runtimeSettingsRevisionId?.ToString(),
                     ["runtime_settings"] = runtimeSettingsValues?.DeepClone(),
                     ["initial_settings_application_id"] = initialSettingsApplicationId?.ToString(),
-                    ["endpoints"] = current.LanEnabled ? (manifest["endpoints"]?.DeepClone() ?? new JsonArray()) : new JsonArray(),
+                    ["endpoints"] = manifest["endpoints"]?.DeepClone() ?? new JsonArray(),
                     ["image"] = binding["image"]!.DeepClone() };
                 if (storage is not null) snapshot["storage"] = storage;
                 if (development is not null) snapshot["development"] = development;

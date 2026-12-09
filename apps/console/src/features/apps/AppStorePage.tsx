@@ -170,7 +170,8 @@ export function AppStorePage(props: {
       </StudioPage>
     );
 
-  const showCapture = hasCameraPreview(selectedApp);
+  const banner = selectedRevision.manifest.display.banner;
+  const showCapture = !banner && hasCameraPreview(selectedApp);
   const fit = model.compatibility;
   const eligible = typeof fit === "object" && fit.status === "compatible";
   const installedVersion = revisions.find(
@@ -282,10 +283,12 @@ export function AppStorePage(props: {
       }
     >
       {feedback}
-      {showCapture && (
+      {(banner || showCapture) && (
         <figure className="store-capture">
-          <StoreHeaderImage app={selectedApp} priority />
-          <figcaption>Sample capture · Base101 simulator</figcaption>
+          <StoreHeaderImage app={selectedApp} banner={banner} priority />
+          {showCapture && (
+            <figcaption>Sample capture · Base101 simulator</figcaption>
+          )}
         </figure>
       )}
       <div className="studio-split store-information">

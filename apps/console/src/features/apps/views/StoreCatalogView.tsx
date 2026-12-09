@@ -107,7 +107,7 @@ export function StoreCatalogView({
         !i.removed_at &&
         (!robot || i.robot_id === robot.id),
     );
-    const sample = hasCameraPreview(app);
+    const sample = !app.banner && hasCameraPreview(app);
     return (
       <a
         key={app.id}
@@ -126,7 +126,7 @@ export function StoreCatalogView({
         })}
       >
         <div className="store-card-media">
-          <StoreHeaderImage app={app} priority={feature} />
+          <StoreHeaderImage app={app} banner={app.banner} priority={feature} />
           {sample && (
             <span className="store-sample-caption">
               Sample capture · Base101 simulator

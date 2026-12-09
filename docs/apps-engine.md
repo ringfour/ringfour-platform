@@ -53,19 +53,16 @@ exclusive to the Daemon.
 
 App manifest v2 may declare up to 16 named HTTP container ports. Each name and
 port must be unique. Apps must listen on `0.0.0.0` inside their container to
-serve other LAN clients. The installation's `lan_enabled` setting is off by
-default and can be changed by a workspace operator only while the installation
-has no active run and only for an installed release with declarations. Installing
-a different release clears the approval. The start snapshot freezes the approved
-declarations.
+serve other LAN clients. Start snapshots freeze the installed release’s
+endpoint declarations. The Daemon publishes each endpoint automatically.
 
-Docker binds approved ports on all IPv4 interfaces (`0.0.0.0`) by default.
-Set `RINGFOUR_APP_LAN_ADDRESS` on the Daemon to restrict publishing to a
-specific interface address. For the virtual stack, set the override in
-`../ringfour-virtual/.env`.
-Docker allocates a host port for each approved `port/tcp` binding. Studio
-shows that port and, for a wildcard binding, prompts you to use the robot’s
-IP address. A specific binding address appears as a URL. An address override
+Docker binds each endpoint to its declared port on all IPv4 interfaces
+(`0.0.0.0`) by default. Set `RINGFOUR_APP_LAN_ADDRESS` on the Daemon to restrict
+publishing to a specific interface address. For the virtual stack, set the
+override in `../ringfour-virtual/.env`.
+If the port is occupied, the start fails. Studio shows the bound port and, for
+a wildcard binding, prompts you to use the robot’s IP address. A specific
+binding address appears as a URL. An address override
 changes stop an active endpoint run and clear its observation. No host networking,
 router configuration, remote tunnel, or TLS is provided. The operator must
 restrict access with robot network and Docker forwarding firewall rules. Anyone

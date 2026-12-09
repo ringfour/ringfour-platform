@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Globalization;
 using Json.Schema;
 using Ringfour.Api.Errors;
+using Ringfour.Api.Robots;
 
 namespace Ringfour.Api.Apps;
 
@@ -13,6 +14,11 @@ public static class AppManifest
     public static JsonObject Validate(string json)
     {
         var manifest = AppProtocol.Validate(json, "manifest");
+        if (manifest["display"]?["banner"] is JsonNode banner)
+        {
+            try { RobotAppearance.Validate(banner.GetValue<string>()); }
+            catch (ApiException) { throw ApiException.InvalidInput("App banner must be a PNG, JPEG or WebP image encoded as canonical base64."); }
+        }
         if (manifest["endpoints"] is JsonArray endpoints &&
             (endpoints.Select(x => x!["name"]!.GetValue<string>()).Distinct().Count() != endpoints.Count ||
              endpoints.Select(x => x!["port"]!.GetValue<int>()).Distinct().Count() != endpoints.Count))

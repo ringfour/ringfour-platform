@@ -415,12 +415,6 @@ namespace Ringfour.Api.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("installed_binding");
 
-                    b.Property<bool>("LanEnabled")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("lan_enabled");
-
                     b.Property<DateTimeOffset?>("LastObservedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_observed_at");

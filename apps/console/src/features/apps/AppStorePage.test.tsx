@@ -30,6 +30,13 @@ function setup({
   missing = false,
   owned = false,
   imported = false,
+  banner,
+}: {
+  installed?: boolean;
+  missing?: boolean;
+  owned?: boolean;
+  imported?: boolean;
+  banner?: string;
 } = {}) {
   const posts: { path: string; body: unknown }[] = [];
   const app = {
@@ -90,6 +97,7 @@ function setup({
                 ...revision.manifest,
                 release: "2.0.0",
                 display: {
+                  banner,
                   description:
                     "Second release saves photos at a configurable interval.",
                 },
@@ -191,15 +199,20 @@ test("Hub cards open dedicated listings and install on the explicitly selected r
   expect(posts.some((post) => post.path.endsWith("/start"))).toBe(false);
 });
 
-test("the description follows the selected release", async () => {
-  setup();
+test("the banner and description follow the selected release", async () => {
+  const banner =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/wAAAABJRU5ErkJggg==";
+  setup({ banner });
   window.history.replaceState(null, "", "/hub/app?workspace=org");
-  render(<Page />);
+  const { container } = render(<Page />);
   expect(
     await screen.findByText(
       "Second release saves photos at a configurable interval.",
     ),
   ).toBeTruthy();
+  expect(
+    container.querySelector(".store-capture img")?.getAttribute("src"),
+  ).toBe(banner);
   await userEvent.click(screen.getByText("Release details"));
   await userEvent.selectOptions(
     screen.getByRole("combobox", { name: "Release" }),
@@ -211,6 +224,9 @@ test("the description follows the selected release", async () => {
     ),
   ).toBeTruthy();
   expect(screen.queryByText("Save a photo every 30 seconds")).toBeNull();
+  expect(
+    container.querySelector(".store-capture img")?.getAttribute("src"),
+  ).not.toBe(banner);
 });
 
 test("same release installed offers exact Open App and never another install", async () => {

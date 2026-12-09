@@ -20,7 +20,6 @@ public static class AppInstallationEndpoints
         group.MapPost("/robots/{robotId:guid}/app-installations", Install);
         group.MapGet("/robots/{robotId:guid}/app-installations", List);
         group.MapGet("/app-installations/{installationId:guid}", Get);
-        group.MapPut("/app-installations/{installationId:guid}/lan-endpoints", SetLanEndpoints);
         group.MapPost("/app-installations/{installationId:guid}/configure", Configure);
         group.MapPost("/app-installations/{installationId:guid}/update", Update);
         group.MapPost("/app-installations/{installationId:guid}/rollback", Rollback);
@@ -34,33 +33,6 @@ public static class AppInstallationEndpoints
     private static Task<IResult> Configure(Guid installationId, HttpContext c, RingfourDbContext db, CancellationToken ct) => Change("configure", null, installationId, c, db, ct);
     private static Task<IResult> Update(Guid installationId, HttpContext c, RingfourDbContext db, CancellationToken ct) => Change("update", null, installationId, c, db, ct);
     private static Task<IResult> Rollback(Guid installationId, HttpContext c, RingfourDbContext db, CancellationToken ct) => Change("rollback", null, installationId, c, db, ct);
-    private static async Task<IResult> SetLanEndpoints(Guid installationId, HttpContext c, RingfourDbContext db, CancellationToken ct)
-    {
-        var existing = await db.AppInstallations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == installationId && x.RemovedAt == null, ct)
-            ?? throw ApiException.NotFound("Installation is not accessible.");
-        await RobotAccess.RequireRobotAccess(c, db, existing.RobotId, OrgRole.Operator, ct);
-        var body = await AppProtocol.Read(c.Request, "lan_endpoint_policy", ct);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Robots.FromSqlInterpolated($"SELECT * FROM robots WHERE id = {existing.RobotId} FOR UPDATE").AsNoTracking().SingleAsync(ct);
-        var installation = await db.AppInstallations.FromSqlInterpolated($"SELECT * FROM app_installations WHERE id = {installationId} FOR UPDATE").SingleAsync(ct);
-        if (await db.AppRuns.AnyAsync(x => x.InstallationId == installationId && (x.State == "accepted" || x.State == "running"), ct))
-            throw ApiException.Conflict("execution_conflict", "Stop the App before changing LAN publishing.");
-        if (body["enabled"]!.GetValue<bool>())
-        {
-            var binding = installation.InstalledBinding is null ? null : JsonNode.Parse(installation.InstalledBinding);
-            if (binding is null) throw ApiException.Conflict("stale_installation", "Install a release before enabling LAN endpoints.");
-            var revisionId = Guid.Parse(binding["revision_id"]!.GetValue<string>());
-            var revision = await db.AppRevisions.SingleAsync(x => x.Id == revisionId, ct);
-            var manifest = AppManifest.Validate(revision.Manifest);
-            if (manifest["endpoints"] is not JsonArray declared || declared.Count == 0)
-                throw ApiException.Conflict("stale_installation", "The installed release declares no LAN endpoints.");
-        }
-        installation.LanEnabled = body["enabled"]!.GetValue<bool>();
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        return Results.Json(await InstallationReadJson(installation, db, ct));
-    }
-
     private static async Task<IResult> Uninstall(Guid installationId, HttpContext c, RingfourDbContext db, CancellationToken ct)
     {
         var existing = await db.AppInstallations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == installationId, ct)
@@ -267,7 +239,7 @@ public static class AppInstallationEndpoints
     }
     internal static JsonObject InstallationJson(AppInstallation i) => new() { ["id"] = i.Id.ToString(), ["organization_id"] = i.OrganizationId.ToString(), ["robot_id"] = i.RobotId.ToString(),
         ["app_id"] = i.AppId.ToString(), ["created_by"] = i.CreatedByUserId.ToString(), ["created_at"] = AppProtocol.Timestamp(i.CreatedAt), ["removed_at"] = Stamp(i.RemovedAt), ["available_revision_id"] = i.AvailableRevisionId?.ToString(),
-        ["installed"] = i.InstalledBinding is null ? null : JsonNode.Parse(i.InstalledBinding), ["candidate"] = i.Candidate is null ? null : JsonNode.Parse(i.Candidate), ["last_observed_at"] = Stamp(i.LastObservedAt), ["lan_enabled"] = i.LanEnabled, ["endpoints"] = new JsonArray() };
+        ["installed"] = i.InstalledBinding is null ? null : JsonNode.Parse(i.InstalledBinding), ["candidate"] = i.Candidate is null ? null : JsonNode.Parse(i.Candidate), ["last_observed_at"] = Stamp(i.LastObservedAt), ["endpoints"] = new JsonArray() };
     internal static string? Stamp(DateTimeOffset? value) => value is null ? null : AppProtocol.Timestamp(value.Value);
     internal static JsonObject OperationJson(AppOperation o) => new() { ["id"] = o.Id.ToString(), ["organization_id"] = o.OrganizationId.ToString(), ["robot_id"] = o.RobotId.ToString(),
         ["installation_id"] = o.InstallationId.ToString(), ["run_id"] = o.RunId?.ToString(), ["kind"] = o.Kind, ["state"] = o.State, ["phase"] = o.Phase,

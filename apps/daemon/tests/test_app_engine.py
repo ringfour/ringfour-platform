@@ -89,7 +89,7 @@ class FakeEngine:
                 "HostConfig": body["HostConfig"],
                 "Config": body,
                 "NetworkSettings": {"Networks": {"apps": {"NetworkID": "network-id"}},
-                                    "Ports": {port: [{"HostIp": bindings[0]["HostIp"], "HostPort": "32781"}]
+                                    "Ports": {port: [{"HostIp": bindings[0]["HostIp"], "HostPort": bindings[0]["HostPort"] or "32781"}]
                                               for port, bindings in body["HostConfig"].get("PortBindings", {}).items()}},
                 "State": {
                     "Status": "created",
@@ -536,7 +536,7 @@ def test_development_snapshot_requires_a_development_image_before_creating_conta
 
 @pytest.mark.parametrize("setup", [True], indirect=True)
 @pytest.mark.parametrize("address", [None, "192.168.1.42"])
-def test_declared_lan_endpoint_uses_allocated_port_and_survives_recovery(setup, address):
+def test_declared_lan_endpoint_uses_fixed_port_and_survives_recovery(setup, address):
     executor, engine, run = setup
     if address is not None:
         executor.settings = replace(executor.settings, app_lan_address=address)
@@ -544,10 +544,10 @@ def test_declared_lan_endpoint_uses_allocated_port_and_survives_recovery(setup, 
     row = executor.start(run)
     create = next(call[2]["json"] for call in engine.calls if call[1] == "/containers/create")
     assert create["ExposedPorts"] == {"7860/tcp": {}}
-    assert create["HostConfig"]["PortBindings"] == {"7860/tcp": [{"HostIp": expected_address, "HostPort": ""}]}
+    assert create["HostConfig"]["PortBindings"] == {"7860/tcp": [{"HostIp": expected_address, "HostPort": "7860"}]}
     with connect(executor.settings.db_path) as conn:
         endpoints = json.loads(conn.execute("SELECT endpoints_json FROM app_runs WHERE run_id=?", (run,)).fetchone()[0])
-    assert endpoints[0]["host_port"] == 32781
+    assert endpoints[0]["host_port"] == 7860
     assert endpoints[0]["host_ip"] == expected_address
     replacement = app_engine.Executor(executor.settings, engine)
     replacement.lock = executor.lock
@@ -561,6 +561,43 @@ def test_declared_lan_endpoint_uses_allocated_port_and_survives_recovery(setup, 
     assert executor.stop(run)["state"] == "stopped"
     with connect(executor.settings.db_path) as conn:
         assert conn.execute("SELECT endpoints_json FROM app_runs WHERE run_id=?", (run,)).fetchone()[0] == "[]"
+
+
+@pytest.mark.parametrize("setup", [True], indirect=True)
+def test_legacy_allocated_endpoint_survives_recovery(setup):
+    executor, engine, run = setup
+    row = executor.start(run)
+    with connect(executor.settings.db_path) as conn:
+        conn.execute("UPDATE app_engine_intents SET fixed_endpoint_ports=0 WHERE run_id=?", (run,))
+    container = engine.container(row["container_id"])
+    container["HostConfig"]["PortBindings"]["7860/tcp"][0]["HostPort"] = ""
+    container["NetworkSettings"]["Ports"]["7860/tcp"][0]["HostPort"] = "32781"
+    recovered = executor.reconcile(run)
+    assert recovered["state"] == "running"
+    assert json.loads(recovered["endpoints_json"])[0]["host_port"] == 32781
+
+
+@pytest.mark.parametrize("setup", [True], indirect=True)
+def test_occupied_fixed_port_leaves_container_unstarted(setup, monkeypatch):
+    executor, engine, run = setup
+    request = engine.request
+
+    def refuse_start(method, path, **kwargs):
+        if path.endswith("/start"):
+            response = httpx.Response(500, request=httpx.Request(method, "http://engine" + path),
+                                      json={"message": "port is already allocated"})
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as error:
+                raise app_engine.EngineError() from error
+        return request(method, path, **kwargs)
+
+    monkeypatch.setattr(engine, "request", refuse_start)
+    with pytest.raises(app_engine.EngineError, match="endpoint_port_in_use"):
+        executor.start(run)
+    row, intent = executor.row(run)
+    assert intent["phase"] == "created"
+    assert row["started_at"] is None
 
 
 @pytest.mark.parametrize("setup", [True], indirect=True)

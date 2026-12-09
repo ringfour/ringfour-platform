@@ -256,7 +256,6 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
         await using var s=await Setup(manifestV2:true,liveSettings:true);
         var install=await Json(await Post(s.Owner,$"/v1/robots/{s.Robot}/app-installations",s.Input));
         var path=$"/v1/app-installations/{install["installation_id"]}";
-        await Error(await s.Owner.PutAsJsonAsync(path+"/lan-endpoints",new {enabled=true}),409,"stale_installation");
         await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",Applied(s,await Command(s,install))));
         var binding=(await Json(await s.Owner.GetAsync(path)))["installed"]!;
         var accepted=await Json(await Post(s.Owner,path+"/start",StartInput(binding)));
@@ -665,32 +664,28 @@ public sealed partial class AppInstallationTests(PostgresFixture postgres)
     }
 
     [Theory]
-    [InlineData("192.168.1.42")]
-    [InlineData("0.0.0.0")]
-    public async Task Lan_endpoints_require_scoped_opt_in_and_observed_binding(string hostIp)
+    [InlineData("192.168.1.42", 7860)]
+    [InlineData("0.0.0.0", 7860)]
+    [InlineData("192.168.1.42", 32781)]
+    public async Task Lan_endpoints_are_included_automatically_and_report_observed_binding(string hostIp, int hostPort)
     {
         await using var s=await Setup(manifestV2:true, liveSettings:true, lanEndpoints:true);
         var install=await Json(await Post(s.Owner,$"/v1/robots/{s.Robot}/app-installations",s.Input));
         await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",Applied(s,await Command(s,install))));
         var path=$"/v1/app-installations/{install["installation_id"]}";
-        var binding=(await Json(await s.Owner.GetAsync(path)))["installed"]!;
-        var disabled=await Json(await Post(s.Owner,path+"/start",StartInput(binding)));
-        Assert.Empty((await Json(await s.Owner.GetAsync($"/v1/app-runs/{disabled["run_id"]}")))["snapshot"]!["endpoints"]!.AsArray());
-        await Command(s,disabled);
-        await Error(await s.Owner.PutAsJsonAsync(path+"/lan-endpoints",new {enabled=true}),409,"execution_conflict");
-        var stopped=RunReport(s,disabled,"failed");await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",stopped));
+        var installed=await Json(await s.Owner.GetAsync(path));
+        var binding=installed["installed"]!;
+        Assert.Equal("dashboard",installed["endpoints"]![0]!["name"]!.ToString());
         using var stranger=s.Factory.CreateAuthenticatedClient("auth0|"+Guid.NewGuid());
-        await Error(await stranger.PutAsJsonAsync(path+"/lan-endpoints",new {enabled=true}),404,"not_found");
-        var enabled=await Json(await s.Owner.PutAsJsonAsync(path+"/lan-endpoints",new {enabled=true}));Assert.True(enabled["lan_enabled"]!.GetValue<bool>());Assert.Equal("dashboard",enabled["endpoints"]![0]!["name"]!.ToString());
         var accepted=await Json(await Post(s.Owner,path+"/start",StartInput(binding)));
         var runPath=$"/v1/app-runs/{accepted["run_id"]}";
         var run=await Json(await s.Owner.GetAsync(runPath));Assert.Equal("dashboard",run["snapshot"]!["endpoints"]![0]!["name"]!.ToString());
         await Command(s,accepted);
         var report=RunReport(s,accepted,"running");
-        report["runs"]![0]!["endpoints"]=new JsonArray(new JsonObject { ["name"]="dashboard", ["port"]=7860, ["protocol"]="http", ["host_ip"]=hostIp, ["host_port"]=32781, ["state"]="published", ["observed_at"]=report["runs"]![0]!["observed_at"]!.DeepClone() });
+        report["runs"]![0]!["endpoints"]=new JsonArray(new JsonObject { ["name"]="dashboard", ["port"]=7860, ["protocol"]="http", ["host_ip"]=hostIp, ["host_port"]=hostPort, ["state"]="published", ["observed_at"]=report["runs"]![0]!["observed_at"]!.DeepClone() });
         await Json(await s.Device.PutAsJsonAsync("/v1/device/app-observations",report));
         var endpoint=(await Json(await s.Owner.GetAsync(runPath)))["endpoints"]![0]!;
-        Assert.Equal(32781,endpoint["host_port"]!.GetValue<int>());
+        Assert.Equal(hostPort,endpoint["host_port"]!.GetValue<int>());
         Assert.Equal(hostIp,endpoint["host_ip"]!.GetValue<string>());
         var invalid=report.DeepClone();invalid["report_id"]=Guid.NewGuid().ToString();invalid["report_sequence"]=++s.Sequence;invalid["runs"]![0]!["endpoints"]![0]!["port"]=9999;
         await Error(await s.Device.PutAsJsonAsync("/v1/device/app-observations",invalid),409,"invalid_observation");

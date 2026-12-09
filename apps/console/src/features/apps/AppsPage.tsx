@@ -245,13 +245,9 @@ export function AppsPage(props: AppsScope) {
         endpoints.length > 0 && (
           <AppLanEndpoints
             key={selectedInstallation.id}
-            installation={selectedInstallation}
             declarations={endpoints}
             latest={latest}
             now={now}
-            canOperate={canOperate}
-            onChanged={refreshAfterOperation}
-            token={token}
           />
         )
       }

@@ -251,7 +251,13 @@ class Executor:
     def expected_bindings(self, row, intent):
         endpoints = json.loads(row["snapshot_json"]).get("endpoints", [])
         address = intent["lan_address"]
-        return {f'{entry["port"]}/tcp': [{"HostIp": address, "HostPort": ""}] for entry in endpoints}
+        return {
+            f'{entry["port"]}/tcp': [{
+                "HostIp": address,
+                "HostPort": str(entry["port"]) if intent["fixed_endpoint_ports"] else "",
+            }]
+            for entry in endpoints
+        }
 
     def observed_endpoints(self, container, row, intent, now):
         declarations = json.loads(row["snapshot_json"]).get("endpoints", [])
@@ -263,6 +269,8 @@ class Executor:
                 raise EngineError("ownership_conflict")
             binding = bindings[0]
             if binding.get("HostIp") != intent["lan_address"] or not str(binding.get("HostPort", "")).isdigit() or not 1 <= int(binding["HostPort"]) <= 65535:
+                raise EngineError("ownership_conflict")
+            if intent["fixed_endpoint_ports"] and int(binding["HostPort"]) != entry["port"]:
                 raise EngineError("ownership_conflict")
             result.append({"name": entry["name"], "port": entry["port"], "protocol": "http",
                            "host_ip": binding["HostIp"], "host_port": int(binding["HostPort"]),
@@ -290,6 +298,7 @@ class Executor:
         if container["State"]["Status"] not in ("exited", "dead") and (
             set(actual) != set(expected) or any(
                 len(actual[key]) != 1 or actual[key][0].get("HostIp") != intent["lan_address"]
+                or (intent["fixed_endpoint_ports"] and actual[key][0].get("HostPort") != expected[key][0]["HostPort"])
                 for key in expected
             )
         ):
@@ -351,7 +360,7 @@ class Executor:
         name = "rf-" + row["robot_id"] + "-" + run_id
         with closing(connect(self.settings.db_path)) as conn, conn:
             conn.execute(
-                "INSERT INTO app_engine_intents(run_id,robot_id,deployment_namespace,image_id,network_id,container_name,phase,stop_requested,updated_at,lan_address) VALUES (?,?,?,?,?,?,?,0,?,?)",
+                "INSERT INTO app_engine_intents(run_id,robot_id,deployment_namespace,image_id,network_id,container_name,phase,stop_requested,updated_at,lan_address,fixed_endpoint_ports) VALUES (?,?,?,?,?,?,?,0,?,?,1)",
                 (
                     run_id,
                     row["robot_id"],
@@ -617,7 +626,18 @@ class Executor:
             run_id, "start"
         )  # Ambiguous HTTP replies can never cause a second start.
         self.fence()
-        self.engine.request("POST", "/containers/" + row["container_id"] + "/start")
+        try:
+            self.engine.request("POST", "/containers/" + row["container_id"] + "/start")
+        except EngineError as error:
+            cause = error.__cause__
+            if intent["fixed_endpoint_ports"] and snapshot.get("endpoints") and isinstance(cause, httpx.HTTPStatusError):
+                detail = cause.response.text.lower()
+                if "port is already allocated" in detail or "address already in use" in detail:
+                    current = self.engine.container(row["container_id"])
+                    if current and current["State"]["Status"] == "created" and current["State"]["StartedAt"].startswith("0001-"):
+                        self.phase(run_id, "created")
+                        raise EngineError("endpoint_port_in_use") from error
+            raise
         return self.reconcile(run_id)
 
     def interrupt(self, run_id):

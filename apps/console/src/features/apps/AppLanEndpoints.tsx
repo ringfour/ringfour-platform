@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
 import {
   type AppEndpoint,
   type AppRun,
-  type Installation,
   readJson,
   type Token,
 } from "@/lib/apps";
@@ -41,50 +39,14 @@ export function useEndpointRun(
 }
 
 export function AppLanEndpoints({
-  installation,
   declarations,
   latest,
   now,
-  canOperate,
-  onChanged,
-  token,
 }: {
-  installation: Installation;
   declarations: AppEndpoint[];
   latest?: AppRun;
   now: number;
-  canOperate: boolean;
-  onChanged: () => void;
-  token: Token;
 }) {
-  const currentRun =
-    latest?.state === "running" || latest?.state === "accepted";
-  const [saving, setSaving] = useState(false);
-  const [endpointError, setEndpointError] = useState("");
-  const setLan = async (enabled: boolean) => {
-    setSaving(true);
-    setEndpointError("");
-    try {
-      await apiFetch(
-        token,
-        `/v1/app-installations/${installation.id}/lan-endpoints`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled }),
-        },
-      );
-      onChanged();
-    } catch (error) {
-      setEndpointError(
-        error instanceof Error
-          ? error.message
-          : "Could not update LAN publishing.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
   return (
     <section
       aria-labelledby="app-lan-endpoints"
@@ -94,28 +56,11 @@ export function AppLanEndpoints({
         <h2 id="app-lan-endpoints" className="font-display text-sm font-medium">
           LAN endpoints
         </h2>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={!!installation.lan_enabled}
-            disabled={!canOperate || saving || !!currentRun}
-            onChange={(event) => void setLan(event.target.checked)}
-          />
-          Publish on the robot LAN
-        </label>
       </div>
       <p className="text-xs text-muted-foreground">
         Anyone with network access can reach published endpoints. Apps provide
         their own authentication and TLS.
       </p>
-      {currentRun && (
-        <p className="text-sm">Stop the App to change LAN publishing.</p>
-      )}
-      {endpointError && (
-        <p role="alert" className="text-sm text-destructive">
-          {endpointError}
-        </p>
-      )}
       <ul className="divide-y divide-border">
         {declarations.map((endpoint) => {
           const observed =
@@ -126,7 +71,6 @@ export function AppLanEndpoints({
             ? now - Date.parse(latest.received_at) > 90_000
             : true;
           const published =
-            !!installation.lan_enabled &&
             !!observed &&
             observed.state === "published" &&
             !stale &&
@@ -142,19 +86,16 @@ export function AppLanEndpoints({
             observed.host_port
               ? `http://${observed.host_ip.includes(":") ? `[${observed.host_ip}]` : observed.host_ip}:${observed.host_port}`
               : "";
-          const state = !installation.lan_enabled
-            ? "Disabled"
-            : !currentRun
-              ? latest?.state === "failed"
-                ? "Failed"
-                : "Not running"
-              : stale
-                ? "Stale / unknown"
-                : published
-                  ? "Published"
-                  : observed?.state === "failed"
-                    ? "Failed"
-                    : "Unknown";
+          let state = "Not running";
+          if (latest?.state === "failed") state = "Failed";
+          if (latest?.state === "accepted") state = "Starting";
+          if (latest?.state === "running") {
+            state = stale
+              ? "Stale / unknown"
+              : published
+                ? "Published"
+                : "Unknown";
+          }
           return (
             <li
               className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2"
@@ -171,7 +112,7 @@ export function AppLanEndpoints({
                 </span>
               </div>
               <p className="break-all text-xs text-muted-foreground">
-                HTTP · container port {endpoint.port}
+                HTTP · port {endpoint.port}
                 {address ? ` · ${address}` : ""}
                 {wildcardPort
                   ? ` · Use your robot’s IP with port ${wildcardPort}`

@@ -183,8 +183,8 @@ export function InstalledAppsView({
                   className="store-card-main"
                 >
                   <div className="store-card-media">
-                    <StoreHeaderImage app={app} />
-                    {hasCameraPreview(app) && (
+                    <StoreHeaderImage app={app} banner={app.banner} />
+                    {!app.banner && hasCameraPreview(app) && (
                       <span className="store-sample-caption">
                         Sample capture · Base101 simulator
                       </span>

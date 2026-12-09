@@ -4,7 +4,7 @@
 `app.json`. Use one file per project. The file contains metadata, capabilities, configuration,
 editable target repositories, explicit Dockerfile and source-file allowlist,
 and a checksum-pinned local wheel bundle. It is not publication input.
-`app.manifest.json` follows manifest v1 and contains only concrete image digests.
+`app.manifest.json` follows the selected manifest version and contains concrete image digests.
 Authoring schema v2 remains additive: v1 files and published releases continue
 to validate unchanged. Select `"schema_version": 2` to declare startup
 environment mappings or live settings.
@@ -213,6 +213,22 @@ from Ringfour. The local `targets[].repository` field is only needed for the
 legacy external-registry flow. The API verifies image digests and sizes before
 creating a deployable revision.
 
+## App banners
+
+With `schema_version: 2`, set `display.banner` to a PNG, JPEG, or WebP data URL.
+The image can be up to 24 KiB before base64 encoding. Use a wide image for the
+Studio header. To encode a WebP file, run this from the App directory:
+
+```sh
+printf 'data:image/webp;base64,'
+base64 < banner.webp | tr -d '\r\n'
+printf '\n'
+```
+
+Paste the printed URL into `display.banner` in `app.yaml`. Run
+`ringfour-cli app validate .` before publishing. Changing the banner requires
+a new App release. The new release can reuse the same image digest.
+
 ## LAN HTTP endpoints
 
 Manifest v2 Apps may declare HTTP services in `app.yaml`:
@@ -226,10 +242,9 @@ endpoints:
 
 Names and TCP container ports must be unique; ports are 1–65535. The App should
 bind its HTTP listener to `0.0.0.0` in its container. WebSocket upgrades use the
-same HTTP endpoint. The declaration is frozen into the release manifest, but
-publication stays disabled until a robot operator enables it for an installation.
-A different installed release requires a new approval.
-Docker chooses the actual host port. The App Overview shows the observed LAN URL
-while the run is active. No Ringfour authentication or TLS is added to the App's
+same HTTP endpoint. The release manifest freezes its declarations. Starting
+the App publishes those endpoints automatically on the same host port numbers.
+Studio shows the observed binding in the App header while the run is active.
+No Ringfour authentication or TLS is added to the App's
 HTTP server; Apps needing authentication must implement it. Remote access is not
 provided.

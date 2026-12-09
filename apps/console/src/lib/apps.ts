@@ -38,7 +38,7 @@ export type AppManifest = {
   };
   app_key: string;
   release: string;
-  display: { name: string; description: string };
+  display: { name: string; description: string; banner?: string };
   capabilities: { required: Capability[]; optional: Capability[] };
   targets: { os: string; architecture: string; image: string }[];
   configuration: {
@@ -52,6 +52,7 @@ export type App = {
   id: string;
   publisher_organization_id: string;
   publisher_name?: string;
+  banner?: string;
   publisher_user_name?: string;
   preview_revision_id?: string;
   publisher_type?: "ringfour" | "workspace";
@@ -103,7 +104,6 @@ export type Candidate = {
   } | null;
 };
 export type Installation = {
-  lan_enabled?: boolean;
   endpoints?: AppEndpoint[];
   id: string;
   organization_id: string;

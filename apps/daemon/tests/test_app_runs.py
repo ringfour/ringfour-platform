@@ -179,6 +179,7 @@ def test_created_intent_reports_expired_start_without_launching(setup):
 @pytest.mark.parametrize(("code", "message"), [
     ("lan_address_unavailable", "LAN address"),
     ("endpoint_publish_failed", "Docker could not publish"),
+    ("endpoint_port_in_use", "already in use"),
 ])
 def test_lan_failure_reports_failed_start_and_completes_stop(setup, code, message):
     executor, engine, run = setup
